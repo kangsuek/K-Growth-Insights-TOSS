@@ -44,6 +44,19 @@ if ! command -v uv >/dev/null 2>&1; then
   echo "  (또는 https://docs.astral.sh/uv/getting-started/installation/ 참고)" >&2
   exit 1
 fi
+# nvm으로 설치한 Node는 ~/.zshrc를 읽기 전 셸(설치 전에 열어 둔 터미널 등)에서 PATH에 없으므로
+# nvm.sh를 직접 불러와 기본(default) 버전을 쓴다. nvm.sh는 set -u와 맞지 않아 잠시 끈다.
+if ! command -v npm >/dev/null 2>&1; then
+  NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
+  if [ -s "$NVM_DIR/nvm.sh" ]; then
+    export NVM_DIR
+    set +u
+    # shellcheck disable=SC1091
+    . "$NVM_DIR/nvm.sh" >/dev/null 2>&1 || true
+    nvm use default >/dev/null 2>&1 || true
+    set -u
+  fi
+fi
 if ! command -v npm >/dev/null 2>&1; then
   echo "✖ node/npm이 설치되어 있지 않습니다. Node.js를 설치한 뒤 다시 실행하세요." >&2
   exit 1
