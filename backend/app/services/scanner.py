@@ -170,7 +170,7 @@ def _metrics_for(ticker: str) -> dict | None:
     ytd = (cur - base_price) / base_price * 100 if base_price else None
 
     trend = metrics.trend_metrics(
-        prices, since=f"{date.today().year}-01-01", base_price=ytd_base_of_year)
+        prices, since=f"{as_of[:4]}-01-01", base_price=ytd_base_of_year)
 
     # MACD/RSI는 전일 대비 오늘의 상태 변화만 본다('추세 전환 확인 필요' 필터).
     # 여기만 raw_prices(확정 필터 적용 전, 장중이면 오늘 실시간 종가 포함)를 쓴다 —
@@ -182,12 +182,16 @@ def _metrics_for(ticker: str) -> dict | None:
     macd_cross = metrics.macd_cross_signal(closes_asc)
     rsi_zone = metrics.rsi_zone_entered(closes_asc)
 
-    # 수급도 가격과 같은 거래일로 맞춘다(as_of 이하 가장 최근 확정분).
+    # 수급은 as_of 이하 가장 최근 확정분. 마감 직후엔 오늘 수급이 아직 발표되지 않아
+    # 직전 거래일 값이 들어올 수 있으므로, 어느 날짜 수급인지(flow_date)를 함께 저장해
+    # 화면에 표시한다.
     flow = naver_client.fetch_trading_flow(ticker)  # 최신순
-    foreign_net = inst_net = None
+    foreign_net = inst_net = flow_date = None
     for row in flow or []:
-        if str(row.get("date") or "")[:10] <= as_of:
+        row_date = str(row.get("date") or "")[:10]
+        if row_date <= as_of:
             foreign_net, inst_net = row.get("foreign_net"), row.get("institutional_net")
+            flow_date = row_date or None
             break
 
     # 최신 확정 행의 바로 앞 거래일 — '전거래일 등락률'(장 마감 후 수집이면 최신 행이 오늘이다).
@@ -208,6 +212,7 @@ def _metrics_for(ticker: str) -> dict | None:
         **trend,
         "foreign_net": foreign_net,
         "institutional_net": inst_net,
+        "flow_date": flow_date,
         "macd_cross_signal": macd_cross,
         "rsi_zone_entered": rsi_zone,
     }
@@ -253,7 +258,7 @@ def _supply_target_groups(conn, only_missing: bool = False) -> list[tuple[str, l
 _DEEP_METRIC_COLUMNS = (
     "weekly_return", "monthly_return", "ytd_return", "ytd_base_date", "ytd_base_price",
     "metrics_date", "trend_r2", "trend_mdd", "trend_win_rate", "trend_above_ma",
-    "foreign_net", "institutional_net", "macd_cross_signal", "rsi_zone_entered",
+    "foreign_net", "institutional_net", "flow_date", "macd_cross_signal", "rsi_zone_entered",
     "catalog_updated_at",
     "intraday_date", "intraday_return", "intraday_r2", "intraday_mdd",
     "intraday_above_open", "intraday_updated_at",
@@ -317,7 +322,7 @@ def _collect_one(ticker: str) -> int:
                 monthly_return=?, ytd_return=?, ytd_base_date=?, ytd_base_price=?,
                 metrics_date=?, price_date=?, prev_change_pct=?, prev_change_date=?,
                 trend_r2=?, trend_mdd=?, trend_win_rate=?,
-                trend_above_ma=?, foreign_net=?, institutional_net=?,
+                trend_above_ma=?, foreign_net=?, institutional_net=?, flow_date=?,
                 macd_cross_signal=?, rsi_zone_entered=?,
                 catalog_updated_at=datetime('now')
             WHERE ticker=?
@@ -328,7 +333,7 @@ def _collect_one(ticker: str) -> int:
              row["metrics_date"], row["prev_change_pct"], row["prev_change_date"],
              row["trend_r2"], row["trend_mdd"], row["trend_win_rate"],
              row["trend_above_ma"], row["foreign_net"], row["institutional_net"],
-             row["macd_cross_signal"], row["rsi_zone_entered"], ticker),
+             row["flow_date"], row["macd_cross_signal"], row["rsi_zone_entered"], ticker),
         )
     # 금일(장중) 추세도 함께 갱신한다(종목당 분봉 1요청). 실패해도 딥수집 지표는 유지.
     try:
@@ -603,6 +608,8 @@ def _row_to_item(row, registered: set) -> dict:
         "trend_win_rate": d.get("trend_win_rate"),
         "trend_above_ma": d.get("trend_above_ma"),
         "foreign_net": d.get("foreign_net"), "institutional_net": d.get("institutional_net"),
+        # 위 수급의 거래일 — 가격 기준일(metrics_date)보다 늦게 발표되면 하루 앞설 수 있다.
+        "flow_date": d.get("flow_date"),
         # 전일 대비 기술적 신호 변화 — '추세 전환 확인 필요' 필터의 판정 근거.
         "macd_cross_signal": d.get("macd_cross_signal"),
         "rsi_zone_entered": d.get("rsi_zone_entered"),
@@ -633,7 +640,8 @@ def _change_dates(now: datetime | None = None) -> dict:
     """
     with get_connection() as conn:
         row = conn.execute(
-            "SELECT MAX(live_updated_at) AS t FROM stock_catalog WHERE is_active=1").fetchone()
+            "SELECT MAX(live_updated_at) AS t, MAX(flow_date) AS f "
+            "FROM stock_catalog WHERE is_active=1").fetchone()
     live_at = timeutil.parse_db_timestamp(row["t"] if row else None)
     session = timeutil.session_date(live_at or now)
     return {
@@ -641,6 +649,8 @@ def _change_dates(now: datetime | None = None) -> dict:
         "prev": timeutil.previous_weekday(session).isoformat(),
         "live_at": timeutil.to_kst_iso(live_at) if live_at else None,
         "in_session": bool(live_at and timeutil.is_market_hours(live_at)),
+        # 외국인·기관 칸 헤더에 보일 대표 수급일(가장 최근 수급). 종목별로 다르면 셀에 따로 표시.
+        "flow": row["f"] if row else None,
     }
 
 
@@ -791,8 +801,12 @@ def recommendations(limit: int = 5) -> list[dict]:
                     ORDER BY {sort_by} {direction} LIMIT ?""",
                 (limit,),
             ).fetchall()
+            items = [_row_to_item(r, registered) for r in rows]
+            # 순매수 프리셋은 어느 날짜 수급인지 함께 알려 준다(항목 중 가장 최근 수급일).
+            flow_dates = [i["flow_date"] for i in items if i.get("flow_date")] if positive_col else []
             out.append({
                 "preset_id": preset_id, "title": title, "description": desc,
-                "items": [_row_to_item(r, registered) for r in rows],
+                "flow_date": max(flow_dates) if flow_dates else None,
+                "items": items,
             })
     return out

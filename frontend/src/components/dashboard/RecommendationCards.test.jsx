@@ -64,4 +64,15 @@ describe('종목 발굴 카드', () => {
     const { container } = renderWithProviders(<RecommendationCards />)
     expect(container).toBeEmptyDOMElement()
   })
+
+  it('순매수 카드에는 수급 기준일을 표시한다', async () => {
+    mockPresets([
+      { preset_id: 'weekly_top_return', title: '주간 수익률 상위', flow_date: null, items: [item()] },
+      { preset_id: 'foreign_buying', title: '외국인 순매수 상위', flow_date: '2026-12-11', items: [item()] },
+    ])
+    renderWithProviders(<RecommendationCards />)
+
+    expect(await screen.findByTestId('flow-date-foreign_buying')).toHaveTextContent('12/11 수급')
+    expect(screen.queryByTestId('flow-date-weekly_top_return')).not.toBeInTheDocument()
+  })
 })

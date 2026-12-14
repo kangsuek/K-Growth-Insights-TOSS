@@ -141,6 +141,7 @@ CREATE TABLE IF NOT EXISTS stock_catalog (
     trend_above_ma     REAL,      -- 종가가 20일 이동평균 위였던 날 비율(%)
     foreign_net        INTEGER,   -- 최근 외국인 순매수
     institutional_net  INTEGER,   -- 최근 기관 순매수
+    flow_date          TEXT,      -- 위 수급의 거래일(마감 직후엔 가격 기준일보다 하루 늦을 수 있음)
     -- 전일 대비 기술적 신호 변화(services/metrics.py). '추세 전환 확인 필요' 필터용.
     macd_cross_signal  TEXT,      -- 'golden' | 'dead' | NULL
     rsi_zone_entered   TEXT,      -- 'overbought' | 'oversold' | NULL
@@ -284,6 +285,7 @@ _CATALOG_ADDED_COLUMNS = {
     "trend_above_ma": "REAL",
     "foreign_net": "INTEGER",
     "institutional_net": "INTEGER",
+    "flow_date": "TEXT",
     "macd_cross_signal": "TEXT",
     "rsi_zone_entered": "TEXT",
     "catalog_updated_at": "TEXT",

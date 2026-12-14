@@ -239,6 +239,7 @@ def test_metrics_align_price_and_flow_on_same_trading_day(monkeypatch):
     assert m["close_price"] == 120                      # 확정 종가
     assert m["foreign_net"] == 111                      # 같은 날 수급
     assert m["institutional_net"] == 222
+    assert m["flow_date"] == "2026-07-29"
     assert round(m["weekly_return"], 4) == round((120 / 100 - 1) * 100, 4)
     assert round(m["monthly_return"], 4) == round((120 / 80 - 1) * 100, 4)
     assert round(m["ytd_return"], 4) == round((120 / 60 - 1) * 100, 4)
@@ -571,3 +572,77 @@ def test_prev_close_change_sort_and_positive_filter():
     assert [i["ticker"] for i in body["items"]] == ["BBB", "AAA", "CCC"]
     body, _ = _items(daily_change_positive="true")
     assert {i["ticker"] for i in body["items"]} == {"AAA", "BBB"}
+
+
+# --- 수급 기준일·추세 연도 ---------------------------------------------------------
+
+def test_metrics_for_records_flow_date_when_todays_flow_not_published(monkeypatch):
+    """마감 직후엔 오늘 수급이 아직 없어 직전 거래일 수급이 들어간다 — 그 날짜를 남긴다."""
+    monkeypatch.setattr(scanner, "confirmed_prices", lambda prices, now=None: prices)
+    monkeypatch.setattr(naver_client, "fetch_daily_prices", lambda code, pages=1: [
+        _price("2026-12-14", 102), _price("2026-12-11", 100)])
+    monkeypatch.setattr(naver_client, "fetch_trading_flow", lambda code, **kw: [
+        {"date": "2026-12-11", "foreign_net": 5, "institutional_net": -3}])
+    m = scanner._metrics_for("069500")
+    assert m["metrics_date"] == "2026-12-14"
+    assert m["foreign_net"] == 5 and m["flow_date"] == "2026-12-11"
+
+
+def test_metrics_for_flow_date_is_none_without_flow(monkeypatch):
+    monkeypatch.setattr(scanner, "confirmed_prices", lambda prices, now=None: prices)
+    monkeypatch.setattr(naver_client, "fetch_daily_prices", lambda code, pages=1: [
+        _price("2026-12-14", 102)])
+    monkeypatch.setattr(naver_client, "fetch_trading_flow", lambda code, **kw: [])
+    m = scanner._metrics_for("069500")
+    assert m["foreign_net"] is None and m["flow_date"] is None
+
+
+def test_metrics_for_trend_uses_metrics_date_year(monkeypatch):
+    """1월 초라도 기준일이 전년도면 추세는 그 연도 구간으로 계산한다(오늘 연도 아님)."""
+    class _Jan(date):
+        @classmethod
+        def today(cls):
+            return date(2027, 1, 2)
+    monkeypatch.setattr(scanner, "date", _Jan)
+    monkeypatch.setattr(scanner, "confirmed_prices", lambda prices, now=None: prices)
+    start = date(2026, 1, 2)
+    days = [start + timedelta(days=i) for i in range(362) if (start + timedelta(days=i)).weekday() < 5]
+    rows = [_price(d.isoformat(), 100 + i) for i, d in enumerate(days)]
+    monkeypatch.setattr(naver_client, "fetch_daily_prices",
+                        lambda code, pages=1: list(reversed(rows)))
+    monkeypatch.setattr(naver_client, "fetch_trading_flow", lambda code, **kw: [])
+    m = scanner._metrics_for("069500")
+    assert m["metrics_date"].startswith("2026-12")
+    assert m["trend_r2"] is not None and m["trend_r2"] > 0.99
+
+
+def test_collect_one_saves_flow_date(monkeypatch):
+    _seed_catalog([("069500", "KODEX 200", "ETF", "KOSPI", "지수", 1.0, 1, 1)])
+    monkeypatch.setattr(scanner, "confirmed_prices", lambda prices, now=None: prices)
+    monkeypatch.setattr(naver_client, "fetch_daily_prices", lambda code, pages=1: [
+        _price("2026-12-14", 102), _price("2026-12-11", 100)])
+    monkeypatch.setattr(naver_client, "fetch_trading_flow", lambda code, **kw: [
+        {"date": "2026-12-11", "foreign_net": 5, "institutional_net": -3}])
+    monkeypatch.setattr(scanner, "_update_intraday_metrics", lambda ticker: None)
+    assert scanner._collect_one("069500") == 1
+    with get_connection() as conn:
+        row = conn.execute("SELECT flow_date, foreign_net FROM stock_catalog "
+                           "WHERE ticker='069500'").fetchone()
+    assert row["flow_date"] == "2026-12-11" and row["foreign_net"] == 5
+
+
+def test_search_and_recommendations_report_flow_date():
+    _seed_catalog([
+        ("069500", "KODEX 200", "ETF", "KOSPI", "지수", 5.0, 1000, 100),
+        ("487240", "KODEX AI", "ETF", "KOSPI", "AI", 12.0, 500, 50),
+    ])
+    with get_connection() as conn:
+        conn.execute("UPDATE stock_catalog SET flow_date='2026-12-11' WHERE ticker='069500'")
+        conn.execute("UPDATE stock_catalog SET flow_date='2026-12-14' WHERE ticker='487240'")
+    body = client.get("/api/scanner").json()
+    assert body["change_dates"]["flow"] == "2026-12-14"
+    assert {i["ticker"]: i["flow_date"] for i in body["items"]} == {
+        "069500": "2026-12-11", "487240": "2026-12-14"}
+    presets = {p["preset_id"]: p for p in client.get("/api/scanner/recommendations").json()}
+    assert presets["foreign_buying"]["flow_date"] == "2026-12-14"
+    assert presets["weekly_top_return"]["flow_date"] is None

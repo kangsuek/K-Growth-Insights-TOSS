@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import { scannerApi } from '../../services/api'
 import { CACHE_STALE_TIME_STATIC } from '../../constants'
-import { formatNumber, formatPercent, getChangeColor } from '../../utils/formatters'
+import { formatNumber, formatPercent, getChangeColor, formatMonthDay } from '../../utils/formatters'
 
 const PRESET_ICONS = {
   weekly_top_return: (
@@ -95,6 +95,12 @@ export default function RecommendationCards() {
               <h3 className="text-xs font-semibold text-gray-800 dark:text-gray-200">
                 {preset.title}
               </h3>
+              {/* 순매수 카드: 어느 날짜 수급으로 순위를 매겼는지 */}
+              {preset.flow_date && (
+                <span className="ml-auto text-[10px] text-gray-400 dark:text-gray-500" data-testid={`flow-date-${preset.preset_id}`}>
+                  {formatMonthDay(preset.flow_date)} 수급
+                </span>
+              )}
             </div>
 
             {/* 등락률 열 라벨 — 실시간 값이 아니라 확정 종가 기준임을 명시 */}

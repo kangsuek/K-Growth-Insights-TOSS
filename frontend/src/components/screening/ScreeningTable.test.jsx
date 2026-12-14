@@ -129,3 +129,34 @@ describe('등락률 두 칸의 기준일 표시', () => {
     expect(screen.queryByTestId('note-prev_close_change')).not.toBeInTheDocument()
   })
 })
+
+describe('수급 기준일 표시', () => {
+  const renderTable = (items, changeDates) => renderWithProviders(
+    <ScreeningTable
+      items={items}
+      total={items.length} page={1} pageSize={20} changeDates={changeDates}
+      sortBy="weekly_return" sortDir="desc" onSort={() => {}} onPageChange={() => {}}
+    />
+  )
+  const dates = { session: '2026-12-14', prev: '2026-12-11', flow: '2026-12-14' }
+
+  it('외국인·기관 헤더에 가장 최근 수급일을 표시한다', () => {
+    renderTable([{ ...baseItem, ticker: 'A', name: 'A', flow_date: '2026-12-14' }], dates)
+    expect(screen.getByTestId('note-foreign_net').textContent).toBe('12/14 수급')
+    expect(screen.getByTestId('note-institutional_net').textContent).toBe('12/14 수급')
+    // 헤더와 같은 날이면 셀에는 날짜를 붙이지 않는다
+    expect(screen.queryByTestId('flow-date-foreign_net')).not.toBeInTheDocument()
+  })
+
+  it('헤더와 수급일이 다른 종목만 셀에 날짜를 붙인다', () => {
+    renderTable([
+      { ...baseItem, ticker: 'A', name: 'A', flow_date: '2026-12-14', metrics_date: '2026-12-14' },
+      { ...baseItem, ticker: 'B', name: 'B', flow_date: '2026-12-11', metrics_date: '2026-12-14' },
+    ], dates)
+    const late = screen.getAllByTestId('flow-date-foreign_net')
+    expect(late).toHaveLength(1)
+    expect(late[0].textContent).toBe('12/11')
+    expect(late[0].closest('td').getAttribute('title')).toContain('가격 기준일 12/14와 다름')
+    expect(screen.getAllByTestId('flow-date-institutional_net')).toHaveLength(1)
+  })
+})

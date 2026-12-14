@@ -17,6 +17,11 @@ export function formatSignedNumber(num) {
   return `${sign}${num.toLocaleString('ko-KR')}`
 }
 
+// 'YYYY-MM-DD' → 'MM/DD'(빈 값이면 빈 문자열)
+export function formatMonthDay(iso) {
+  return iso ? `${iso.slice(5, 7)}/${iso.slice(8, 10)}` : ''
+}
+
 // ISO 타임스탬프(예: "2026-07-20T16:10:00")를 "07/20 16:10" 형태로 표시
 export function formatCollectedAt(iso) {
   const d = new Date(iso)

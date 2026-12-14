@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom'
-import { formatNumber, formatSignedNumber, formatPercent, getChangeColor, formatCollectedAt } from '../../utils/formatters'
+import { formatNumber, formatSignedNumber, formatPercent, getChangeColor, formatCollectedAt, formatMonthDay } from '../../utils/formatters'
 import { getSignalBadges } from '../../utils/signalBadges'
 
 /**
@@ -32,8 +32,7 @@ export function intradayTooltip(item) {
   ].join('\n')
 }
 
-// 'YYYY-MM-DD' → 'MM/DD'
-const mmdd = (iso) => (iso ? `${iso.slice(5, 7)}/${iso.slice(8, 10)}` : '')
+const mmdd = formatMonthDay
 
 /**
  * 등락률 두 칸의 헤더 보조 문구(어느 날 값인지).
@@ -41,6 +40,7 @@ const mmdd = (iso) => (iso ? `${iso.slice(5, 7)}/${iso.slice(8, 10)}` : '')
  * - 금일 등락률: 마지막 종목 목록 수집이 장중이면 그 시각("12/14 11:48 기준"),
  *   장 밖이면 그 세션의 종가("12/14 종가") — 장 마감 후 수집이면 오늘 종가 등락률이다.
  * - 전거래일 등락률: 금일 칸 세션의 바로 전 거래일 종가("12/11 종가").
+ * - 외국인·기관: 가장 최근 수급일("12/11 수급"). 종목별로 다르면 셀에 따로 붙인다.
  */
 export function changeHeaderNote(key, changeDates) {
   if (!changeDates) return null
@@ -51,7 +51,22 @@ export function changeHeaderNote(key, changeDates) {
       : `${mmdd(changeDates.session)} 종가`
   }
   if (key === 'prev_close_change') return changeDates.prev ? `${mmdd(changeDates.prev)} 종가` : null
+  if (key === 'foreign_net' || key === 'institutional_net') {
+    return changeDates.flow ? `${mmdd(changeDates.flow)} 수급` : null
+  }
   return null
+}
+
+/** 이 종목의 수급일이 헤더(가장 최근 수급일)와 다른지 — 값이 있는 종목만 본다. */
+export function isOffFlowDate(item, changeDates) {
+  return Boolean(item.flow_date && changeDates?.flow && item.flow_date !== changeDates.flow)
+}
+
+function flowDateTooltip(item) {
+  const base = item.metrics_date && item.metrics_date !== item.flow_date
+    ? ` — 가격 기준일 ${mmdd(item.metrics_date)}와 다름(해당일 수급 미발표)`
+    : ''
+  return `${mmdd(item.flow_date)} 수급${base}`
 }
 
 export const COLUMNS = [
@@ -210,14 +225,24 @@ export default function ScreeningTable({ items, total, page, pageSize, sortBy, s
                     )}
                   </div>
                 </td>
-                {/* 외국인 */}
-                <td className={`px-3 py-2.5 text-right tabular-nums ${getChangeColor(item.foreign_net)}`}>
-                  {formatSignedNumber(item.foreign_net)}
-                </td>
-                {/* 기관 */}
-                <td className={`px-3 py-2.5 text-right tabular-nums ${getChangeColor(item.institutional_net)}`}>
-                  {formatSignedNumber(item.institutional_net)}
-                </td>
+                {/* 외국인·기관 — 수급일이 헤더 날짜와 다른 종목만 날짜를 덧붙인다 */}
+                {['foreign_net', 'institutional_net'].map((key) => {
+                  const lateFlow = isOffFlowDate(item, changeDates)
+                  return (
+                    <td
+                      key={key}
+                      className={`px-3 py-2.5 text-right tabular-nums ${getChangeColor(item[key])}`}
+                      title={lateFlow ? flowDateTooltip(item) : undefined}
+                    >
+                      {formatSignedNumber(item[key])}
+                      {lateFlow && (
+                        <span className="block text-[10px] text-gray-400 dark:text-gray-500" data-testid={`flow-date-${key}`}>
+                          {mmdd(item.flow_date)}
+                        </span>
+                      )}
+                    </td>
+                  )
+                })}
               </tr>
             ))}
           </tbody>

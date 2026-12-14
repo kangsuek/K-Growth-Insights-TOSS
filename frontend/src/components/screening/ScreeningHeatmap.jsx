@@ -2,6 +2,7 @@ import { useMemo, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Treemap, ResponsiveContainer } from 'recharts'
 import PropTypes from 'prop-types'
+import { formatMonthDay } from '../../utils/formatters'
 
 /**
  * 주간수익률 기준 셀 배경색 (한국식: 빨강=상승, 파랑=하락)
@@ -39,7 +40,7 @@ const formatNet = (val) => {
 }
 
 const HeatmapCell = (props) => {
-  const { x, y, width, height, name, changePct, closePrice, dailyChangePct, foreignNet, institutionalNet, isRegistered, depth } = props
+  const { x, y, width, height, name, changePct, closePrice, dailyChangePct, foreignNet, institutionalNet, flowDate, isRegistered, depth } = props
 
   if (depth !== 1) return null
   if (width < 2 || height < 2) return null
@@ -70,13 +71,16 @@ const HeatmapCell = (props) => {
   const startY = y + height / 2 - ((lines - 1) * lineHeight) / 2
   let currentLine = 0
 
+  // 수급이 어느 거래일 값인지(마감 직후엔 가격보다 하루 늦을 수 있다)
+  const flowSuffix = flowDate ? ` (${formatMonthDay(flowDate)})` : ''
+
   const tooltipText = [
     name,
     closePrice ? `종가: ${formatPrice(closePrice)}원` : '',
     changePct != null ? `주간: ${weeklyStr}` : '',
     dailyChangePct != null ? `등락: ${dailyStr}` : '',
-    foreignNet != null ? `외국인: ${formatNet(foreignNet)}` : '',
-    institutionalNet != null ? `기관: ${formatNet(institutionalNet)}` : '',
+    foreignNet != null ? `외국인: ${formatNet(foreignNet)}${flowSuffix}` : '',
+    institutionalNet != null ? `기관: ${formatNet(institutionalNet)}${flowSuffix}` : '',
   ].filter(Boolean).join('\n')
 
   return (
@@ -179,6 +183,7 @@ export default function ScreeningHeatmap({ items }) {
         dailyChangePct: item.live_change_pct,
         foreignNet: item.foreign_net,
         institutionalNet: item.institutional_net,
+        flowDate: item.flow_date,
         isRegistered: item.is_registered,
       }
     })
