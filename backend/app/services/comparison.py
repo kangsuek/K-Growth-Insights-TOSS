@@ -87,10 +87,22 @@ def compare(ticker_list: list[str], start: str | None, end: str | None) -> dict:
     # 종목별 {date: close}. get_prices(days=N)는 "N개 행(거래일)"이라 보유
     # 이력이 길면 요청한 start보다 늦게 잘릴 수 있어(52주 버그와 동일 패턴),
     # 캘린더 범위를 그대로 쿼리하는 get_prices_range를 쓴다.
+    #
+    # 기준 종가는 종목 발굴(services/metrics.py, 네이버 방식)과 같이 '시작일(포함) 이하
+    # 가장 최근 거래일 종가'다. 예전에는 시작일 이후 첫 종가를 기준으로 삼아 첫 거래일
+    # 하루의 움직임이 수익률에서 빠졌다(TIGER 코리아휴머노이드로봇산업 11/14~12/14:
+    # 종목 발굴 월간 +33.69% vs 비교 +37.28%). 시작일이 휴장일이면 직전 거래일 종가를
+    # 기준 행으로 앞에 붙인다. 그 이전 시세가 없는 종목(최근 상장 등)은 기간 안 첫
+    # 거래일이 기준이다. 기간 안에 시세가 하나도 없으면 기준 행만으로 살리지 않고
+    # 그대로 제외한다.
     series: dict[str, dict] = {}
     for t in ticker_list:
         prices = repository.get_prices_range(t, start, end)  # 오래된→최신, 이미 범위 필터됨
         m = {p["date"]: p["close_price"] for p in prices if p.get("close_price")}
+        if m and start not in m:
+            base = repository.last_price_before(t, start)
+            if base:
+                m = {base["date"]: base["close_price"], **m}
         if m:
             series[t] = m
 

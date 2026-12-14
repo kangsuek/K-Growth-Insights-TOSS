@@ -184,3 +184,47 @@ def test_correlation_uses_pairwise_common_dates():
     tickers = body["correlation_matrix"]["tickers"]
     m = body["correlation_matrix"]["matrix"]
     assert m[tickers.index("005930")][tickers.index("000660")] == 1.0
+
+
+def test_period_return_base_is_last_close_on_or_before_start():
+    """기간 수익률 기준은 '시작일(포함) 이하 가장 최근 종가'다(종목 발굴·네이버 방식).
+
+    회귀 방지: 시작일 이후 첫 종가를 기준으로 삼아 첫 거래일 하루의 움직임이 빠졌다
+    (TIGER 코리아휴머노이드로봇산업 11/14~12/14: 종목 발굴 +33.69% vs 비교 +37.28%).
+    """
+    seed_stock("005930", "삼성전자", "STOCK")
+    seed_stock("000660", "SK하이닉스", "STOCK")
+    # 07-03(금)까지 거래, 07-04·05 주말, 07-06(월)부터 다시 거래
+    with get_connection() as conn:
+        _insert_prices(conn, "005930", [
+            ("2026-07-02", 90), ("2026-07-03", 100), ("2026-07-06", 110), ("2026-07-07", 120)])
+        _insert_prices(conn, "000660", [
+            ("2026-07-03", 200), ("2026-07-06", 210), ("2026-07-07", 220)])
+
+    # 시작일이 휴장일(토) → 직전 거래일(07-03) 종가가 기준
+    body = comparison.compare(["005930", "000660"], "2026-07-04", "2026-07-07")
+    s = body["statistics"]["005930"]
+    assert s["period_return"] == 20.0                  # 100 → 120 (첫날 +10% 포함)
+    assert s["start_date"] == "2026-07-03"
+    assert s["data_points"] == 3
+    norm = body["normalized_prices"]
+    assert norm["dates"][0] == "2026-07-03"
+    assert norm["data"]["005930"][0] == 100.0 and norm["data"]["005930"][-1] == 120.0
+
+    # 시작일이 거래일이면 그날 종가가 기준(그 이전 날로 더 거슬러 가지 않는다)
+    body = comparison.compare(["005930", "000660"], "2026-07-03", "2026-07-07")
+    assert body["statistics"]["005930"]["period_return"] == 20.0
+    assert body["statistics"]["005930"]["start_date"] == "2026-07-03"
+
+
+def test_ticker_with_no_prices_in_range_stays_excluded():
+    """기간 안에 시세가 없으면 시작일 이전 종가가 있어도 제외한다(기준 행만으로 살리지 않음)."""
+    seed_stock("005930", "삼성전자", "STOCK")
+    seed_stock("000660", "SK하이닉스", "STOCK")
+    _seed_prices("005930", [100, 110, 120], start_day=10)     # 07-10 ~ 07-12
+    _seed_prices("000660", [200], start_day=1)                # 07-01 하루뿐
+
+    body = comparison.compare(["005930", "000660"], "2026-07-10", "2026-07-31")
+
+    assert body["excluded_tickers"] == ["000660"]
+    assert set(body["statistics"]) == {"005930"}

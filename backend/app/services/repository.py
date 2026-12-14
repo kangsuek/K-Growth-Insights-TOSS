@@ -419,6 +419,20 @@ def close_before(ticker: str, date: str) -> float | None:
     return row["close_price"] if row else None
 
 
+def last_price_before(ticker: str, date: str) -> dict | None:
+    """주어진 날짜 직전 거래일의 {date, close_price}. 비교 기간 수익률의 기준 종가용."""
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT date, close_price FROM prices
+            WHERE ticker = ? AND date < ? AND close_price IS NOT NULL
+            ORDER BY date DESC LIMIT 1
+            """,
+            (ticker, date),
+        ).fetchone()
+    return dict(row) if row else None
+
+
 def latest_change_pct(codes: list[str]) -> dict[str, float]:
     """여러 종목코드의 최근 등락률(%) 조회. {code: pct}.
 
