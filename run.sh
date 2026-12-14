@@ -73,7 +73,7 @@ needs_install() {
   return 1
 }
 
-if needs_install "$ROOT/backend/.venv" "$ROOT/backend/pyproject.toml" "$ROOT/backend/uv.lock"; then
+if needs_install "$ROOT/backend/.venv" "$ROOT/backend/pyproject.toml" "$ROOT/backend/uv.lock" "$ROOT/backend/.python-version"; then
   echo "▶ 백엔드 의존성 설치 (uv sync) — 로그: logs/install.log"
   (cd "$ROOT/backend" && uv sync --extra dev) >>"$INSTALL_LOG" 2>&1 || {
     echo "✖ 백엔드 의존성 설치 실패 — logs/install.log 확인" >&2; exit 1; }
@@ -96,7 +96,9 @@ echo $! >"$RUN_DIR/backend.pid"
 echo "▶ 프론트엔드 시작 (:$FRONTEND_PORT)"
 (
   cd "$ROOT/frontend"
-  npm run dev -- --port "$FRONTEND_PORT"
+  # Node 17+에서는 localhost가 IPv6(::1)로 먼저 풀려 Vite가 [::1]에만 열리므로,
+  # 백엔드와 같은 IPv4 주소로 고정해 아래 기동 확인(127.0.0.1)과 맞춘다.
+  npm run dev -- --host 127.0.0.1 --port "$FRONTEND_PORT"
 ) >"$FRONTEND_LOG" 2>&1 &
 echo $! >"$RUN_DIR/frontend.pid"
 
@@ -114,6 +116,8 @@ if [ "$ok" -ne 1 ]; then
   echo "✖ 60초 안에 서버가 응답하지 않았습니다. 로그를 확인하세요." >&2
   echo "--- backend.log (tail) ---" >&2; tail -n 15 "$BACKEND_LOG" >&2 || true
   echo "--- frontend.log (tail) ---" >&2; tail -n 15 "$FRONTEND_LOG" >&2 || true
+  # 떠 있는 백엔드/프론트엔드 프로세스가 남지 않도록 정리한다.
+  "$ROOT/stop.sh" >/dev/null 2>&1 || true
   exit 1
 fi
 
