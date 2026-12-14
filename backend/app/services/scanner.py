@@ -38,7 +38,7 @@ _progress: dict = {
 # 검색 정렬 허용 컬럼(인젝션 방지).
 _SORT_COLUMNS = {
     "weekly_return", "monthly_return", "ytd_return", "volume",
-    "close_price", "daily_change_pct", "live_change_pct", "foreign_net", "institutional_net", "name",
+    "close_price", "prev_close_change", "live_change_pct", "foreign_net", "institutional_net", "name",
     "intraday_return",
 }
 
@@ -68,7 +68,8 @@ INTRADAY_UPTREND = {
 
 # '+만 보기' 토글 → 대상 컬럼. 값은 컬럼명이므로 여기 없는 키는 SQL에 닿지 않는다.
 _POSITIVE_FILTERS = {
-    "daily_change_positive": "daily_change_pct",
+    # '전거래일 +' — 화면의 '전거래일 등락률' 칸과 같은 값(search()에서 식으로 바꿔 끼운다).
+    "daily_change_positive": "prev_close_change",
     "weekly_return_positive": "weekly_return",
     "monthly_return_positive": "monthly_return",
     "ytd_return_positive": "ytd_return",
@@ -189,9 +190,14 @@ def _metrics_for(ticker: str) -> dict | None:
             foreign_net, inst_net = row.get("foreign_net"), row.get("institutional_net")
             break
 
+    # 최신 확정 행의 바로 앞 거래일 — '전거래일 등락률'(장 마감 후 수집이면 최신 행이 오늘이다).
+    prev_row = prices[1] if len(prices) > 1 else None
+
     return {
         "close_price": cur,
         "daily_change_pct": prices[0].get("change_pct"),
+        "prev_change_pct": prev_row.get("change_pct") if prev_row else None,
+        "prev_change_date": str(prev_row.get("date") or "")[:10] if prev_row else None,
         "volume": prices[0].get("volume"),
         "weekly_return": metrics.weekly_return(prices),
         "monthly_return": metrics.monthly_return(prices),
@@ -254,7 +260,8 @@ _DEEP_METRIC_COLUMNS = (
 )
 # 딥수집이 소유하던 시세 스냅샷. 비워 두면 종목목록수집이 확정값으로 다시 채운다(장중이면
 # 마감 후 — 신규 종목과 같은 규칙). 남겨 두면 장중엔 옛 종가·등락률이 그대로 보인다.
-_DEEP_PRICE_COLUMNS = ("close_price", "daily_change_pct", "volume", "updated_at")
+_DEEP_PRICE_COLUMNS = ("close_price", "daily_change_pct", "volume", "updated_at",
+                       "price_date", "prev_change_pct", "prev_change_date")
 
 
 def _reset_out_of_target_metrics(conn) -> int:
@@ -308,7 +315,8 @@ def _collect_one(ticker: str) -> int:
             UPDATE stock_catalog SET
                 close_price=?, daily_change_pct=?, volume=?, weekly_return=?,
                 monthly_return=?, ytd_return=?, ytd_base_date=?, ytd_base_price=?,
-                metrics_date=?, trend_r2=?, trend_mdd=?, trend_win_rate=?,
+                metrics_date=?, price_date=?, prev_change_pct=?, prev_change_date=?,
+                trend_r2=?, trend_mdd=?, trend_win_rate=?,
                 trend_above_ma=?, foreign_net=?, institutional_net=?,
                 macd_cross_signal=?, rsi_zone_entered=?,
                 catalog_updated_at=datetime('now')
@@ -317,6 +325,7 @@ def _collect_one(ticker: str) -> int:
             (row["close_price"], row["daily_change_pct"], row["volume"],
              row["weekly_return"], row["monthly_return"], row["ytd_return"],
              row["ytd_base_date"], row["ytd_base_price"], row["metrics_date"],
+             row["metrics_date"], row["prev_change_pct"], row["prev_change_date"],
              row["trend_r2"], row["trend_mdd"], row["trend_win_rate"],
              row["trend_above_ma"], row["foreign_net"], row["institutional_net"],
              row["macd_cross_signal"], row["rsi_zone_entered"], ticker),
@@ -579,6 +588,8 @@ def _row_to_item(row, registered: set) -> dict:
         "ticker": d["ticker"], "name": d["name"], "type": d["type"],
         "market": d.get("market"), "sector": d.get("sector"),
         "close_price": d.get("close_price"), "daily_change_pct": d.get("daily_change_pct"),
+        # 금일 칸 세션의 바로 전 거래일 종가 등락률(search()에서만 계산, 그 외 None).
+        "prev_close_change": d.get("prev_close_change"),
         "live_change_pct": d.get("live_change_pct"),
         # live_change_pct를 언제 받았는지 — '금일 등락률'이 실시간이 아니라 수집 시점 값이라서.
         "live_updated_at": timeutil.to_kst_iso(d.get("live_updated_at")),
@@ -612,8 +623,42 @@ def _row_to_item(row, registered: set) -> dict:
     }
 
 
-def search(filters: dict) -> dict:
-    """조건 기반 카탈로그 검색. 반환 {items, total, page, page_size}."""
+def _change_dates(now: datetime | None = None) -> dict:
+    """'금일 등락률'·'전거래일 등락률'이 가리키는 날짜.
+
+    금일 등락률은 마지막 종목목록수집(live_updated_at) 시점의 스냅샷이므로 그 시각이
+    속한 세션일(session)이 '금일'이고, 전거래일(prev)은 그 직전 평일이다. 화면을 보는
+    시각이 아니라 수집 시각을 기준으로 해야 두 칸이 항상 짝이 맞는다.
+    수집 이력이 없으면 지금 시각 기준으로 정한다.
+    """
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT MAX(live_updated_at) AS t FROM stock_catalog WHERE is_active=1").fetchone()
+    live_at = timeutil.parse_db_timestamp(row["t"] if row else None)
+    session = timeutil.session_date(live_at or now)
+    return {
+        "session": session.isoformat(),
+        "prev": timeutil.previous_weekday(session).isoformat(),
+        "live_at": timeutil.to_kst_iso(live_at) if live_at else None,
+        "in_session": bool(live_at and timeutil.is_market_hours(live_at)),
+    }
+
+
+def _prev_close_expr(prev_date: str) -> str:
+    """전거래일 등락률 SQL 식 — 두 확정 슬롯 중 거래일이 prev_date인 쪽, 없으면 NULL.
+
+    prev_date는 _change_dates()가 만든 ISO 날짜(사용자 입력 아님)라 리터럴로 넣는다
+    (WHERE·ORDER BY 양쪽에 같은 식을 쓰기 위함).
+    """
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", prev_date)
+    return (f"(CASE WHEN price_date = '{prev_date}' THEN daily_change_pct "
+            f"WHEN prev_change_date = '{prev_date}' THEN prev_change_pct END)")
+
+
+def search(filters: dict, now: datetime | None = None) -> dict:
+    """조건 기반 카탈로그 검색. 반환 {items, total, page, page_size, change_dates, ...}."""
+    change_dates = _change_dates(now)
+    prev_expr = _prev_close_expr(change_dates["prev"])
     where = ["is_active=1"]
     params: list = []
     market = filters.get("market")
@@ -641,7 +686,7 @@ def search(filters: dict) -> dict:
     # 최소%(min_*) 입력은 `>= 0`이라 보합도 걸리므로 별도로 둔다.
     for key, col in _POSITIVE_FILTERS.items():
         if filters.get(key):
-            where.append(f"{col} > 0")
+            where.append(f"{prev_expr if col == 'prev_close_change' else col} > 0")
     if filters.get("sustained_uptrend"):
         for cond, value in SUSTAINED_UPTREND.items():
             where.append(cond)
@@ -658,6 +703,7 @@ def search(filters: dict) -> dict:
 
     where_sql = " AND ".join(where)
     sort_by = filters.get("sort_by") if filters.get("sort_by") in _SORT_COLUMNS else "weekly_return"
+    sort_key = prev_expr if sort_by == "prev_close_change" else sort_by
     sort_dir = "ASC" if str(filters.get("sort_dir", "desc")).lower() == "asc" else "DESC"
     page = max(1, int(filters.get("page", 1)))
     page_size = min(50, max(1, int(filters.get("page_size", 20))))
@@ -670,8 +716,8 @@ def search(filters: dict) -> dict:
         ).fetchone()["c"]
         # NULL 지표는 정렬 뒤로.
         rows = conn.execute(
-            f"""SELECT * FROM stock_catalog WHERE {where_sql}
-                ORDER BY ({sort_by} IS NULL), {sort_by} {sort_dir}
+            f"""SELECT *, {prev_expr} AS prev_close_change FROM stock_catalog WHERE {where_sql}
+                ORDER BY ({sort_key} IS NULL), {sort_key} {sort_dir}
                 LIMIT ? OFFSET ?""",
             [*params, page_size, offset],
         ).fetchall()
@@ -686,6 +732,7 @@ def search(filters: dict) -> dict:
         "total": total,
         "page": page,
         "page_size": page_size,
+        "change_dates": change_dates,
         "intraday_session": {
             "date": session["d"],
             "updated_at": timeutil.to_kst_iso(session["u"]),

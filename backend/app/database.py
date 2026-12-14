@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 
+from app import timeutil
 from app.config import DATABASE_PATH
 
 logger = logging.getLogger(__name__)
@@ -120,6 +121,9 @@ CREATE TABLE IF NOT EXISTS stock_catalog (
     market_value       INTEGER,   -- 시가총액(상위 N 선별용, 종목목록수집 시 스냅샷)
     close_price        REAL,      -- 최신 종가(스크리닝용 스냅샷, 장중엔 직전 확정 거래일 값 유지)
     daily_change_pct   REAL,      -- 종가 기준 등락률(위와 동일하게 장중엔 확정값만 갱신)
+    price_date         TEXT,      -- 위 종가·등락률·거래량의 거래일(YYYY-MM-DD)
+    prev_change_pct    REAL,      -- 그 직전 확정 등락률 — '전거래일 등락률' 표시용
+    prev_change_date   TEXT,      -- prev_change_pct의 거래일
     live_change_pct    REAL,      -- 금일(실시간) 등락률 — 장중에도 매 수집마다 그대로 갱신
     live_updated_at    TEXT,      -- live_change_pct 갱신 시각(UTC) — 화면에 '기준 시각'으로 표시
     volume             INTEGER,
@@ -262,6 +266,9 @@ _CATALOG_ADDED_COLUMNS = {
     "market_value": "INTEGER",
     "close_price": "REAL",
     "daily_change_pct": "REAL",
+    "price_date": "TEXT",
+    "prev_change_pct": "REAL",
+    "prev_change_date": "TEXT",
     "live_change_pct": "REAL",
     "live_updated_at": "TEXT",
     "volume": "INTEGER",
@@ -318,6 +325,37 @@ def _migrate(conn) -> None:
             if col not in cat_existing:
                 conn.execute(f"ALTER TABLE stock_catalog ADD COLUMN {col} {coltype}")
                 logger.info("Migrated: added stock_catalog.%s", col)
+        _backfill_catalog_price_date(conn)
+
+
+def _backfill_catalog_price_date(conn) -> None:
+    """price_date가 비어 있는 행의 거래일을 채운다(매 기동, 멱등).
+
+    딥수집 행은 지표 기준일(metrics_date)과 같고, 나머지는 확정 스냅샷을 저장한 시각
+    (updated_at, UTC)이 속한 '가장 최근 장 마감'의 날짜다(장중엔 updated_at을 쓰지 않으므로
+    updated_at은 늘 확정 수집 시각이다). 두 규칙 모두 수집 경로가 쓰는 값과 같아서, 컬럼
+    추가 직후 1회가 아니라 매번 돌려도 이미 채워진 값을 바꾸지 않고 빈 칸만 메운다
+    (컬럼만 추가되고 백필이 중단된 DB도 다음 기동에 복구된다).
+    """
+    cols = {row["name"] for row in conn.execute("PRAGMA table_info(stock_catalog)")}
+    if {"catalog_updated_at", "metrics_date"} <= cols:
+        conn.execute(
+            "UPDATE stock_catalog SET price_date = metrics_date WHERE price_date IS NULL "
+            "AND catalog_updated_at IS NOT NULL AND metrics_date IS NOT NULL")
+    if not {"updated_at", "close_price"} <= cols:
+        return
+    rows = conn.execute(
+        "SELECT ticker, updated_at FROM stock_catalog "
+        "WHERE price_date IS NULL AND updated_at IS NOT NULL AND close_price IS NOT NULL"
+    ).fetchall()
+    updates = []
+    for r in rows:
+        at = timeutil.parse_db_timestamp(r["updated_at"])
+        if at is not None:
+            updates.append((timeutil.last_market_close(at).date().isoformat(), r["ticker"]))
+    conn.executemany("UPDATE stock_catalog SET price_date=? WHERE ticker=?", updates)
+    if updates:
+        logger.info("Backfilled stock_catalog.price_date (%d rows)", len(updates))
 
 
 def _migrate_legacy_purchase_data(conn) -> None:

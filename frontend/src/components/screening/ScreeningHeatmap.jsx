@@ -62,7 +62,7 @@ const HeatmapCell = (props) => {
     : ''
 
   const dailyStr = dailyChangePct != null
-    ? `일간 ${dailyChangePct >= 0 ? '+' : ''}${dailyChangePct.toFixed(1)}%`
+    ? `금일 ${dailyChangePct >= 0 ? '+' : ''}${dailyChangePct.toFixed(1)}%`
     : ''
 
   const lines = [canShowName, canShowPrice, canShowWeekly, canShowDaily].filter(Boolean).length
@@ -175,7 +175,8 @@ export default function ScreeningHeatmap({ items }) {
         size,
         changePct: item.weekly_return,
         closePrice: item.close_price,
-        dailyChangePct: item.daily_change_pct,
+        // 금일 등락률(가장 최근 세션) — 표의 '금일 등락률'과 같은 값
+        dailyChangePct: item.live_change_pct,
         foreignNet: item.foreign_net,
         institutionalNet: item.institutional_net,
         isRegistered: item.is_registered,

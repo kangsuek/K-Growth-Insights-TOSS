@@ -440,3 +440,63 @@ def test_fix_misclassified_sectors_only_touches_aerospace_rows():
         themes = dict(conn.execute("SELECT ticker, theme FROM stocks").fetchall())
     assert sectors == {"421320": "방산/우주", "999001": "건설/인프라"}
     assert themes == {"421320": "방산/우주", "999002": "내 테마"}
+
+
+# --- 전거래일 등락률 보관(종목별 이력이 없는 목록수집 경로) -------------------------
+
+def _row(ticker, change):
+    return {"ticker": ticker, "name": ticker, "type": "STOCK", "exchange": "KOSPI",
+            "close_price": 1000, "daily_change_pct": change, "volume": 1, "market_value": 1}
+
+
+def _catalog_row(ticker):
+    with get_connection() as conn:
+        return dict(conn.execute(
+            "SELECT daily_change_pct, price_date, prev_change_pct, prev_change_date "
+            "FROM stock_catalog WHERE ticker=?", (ticker,)).fetchone())
+
+
+def test_confirmed_sync_shifts_previous_close_change_on_new_trading_day():
+    """마감 후 수집이 새 거래일 값을 넣으면 기존 확정 등락률은 '전거래일' 칸으로 밀려난다."""
+    with get_connection() as conn:
+        catalog._upsert_row(conn, _row("111111", 1.5), True, "2026-12-11")
+        catalog._upsert_row(conn, _row("111111", -2.0), True, "2026-12-14")
+    assert _catalog_row("111111") == {
+        "daily_change_pct": -2.0, "price_date": "2026-12-14",
+        "prev_change_pct": 1.5, "prev_change_date": "2026-12-11"}
+
+
+def test_confirmed_sync_same_trading_day_does_not_shift():
+    """같은 거래일을 다시 수집하면 밀지 않는다(전거래일 값이 오늘 값으로 바뀌면 안 됨)."""
+    with get_connection() as conn:
+        catalog._upsert_row(conn, _row("111111", 1.5), True, "2026-12-11")
+        catalog._upsert_row(conn, _row("111111", -2.0), True, "2026-12-14")
+        catalog._upsert_row(conn, _row("111111", -2.1), True, "2026-12-14")
+    row = _catalog_row("111111")
+    assert row["prev_change_pct"] == 1.5 and row["prev_change_date"] == "2026-12-11"
+    assert row["daily_change_pct"] == -2.1
+
+
+def test_intraday_sync_keeps_confirmed_slots():
+    """장중 수집은 확정 슬롯(등락률·거래일·전거래일)을 건드리지 않는다."""
+    with get_connection() as conn:
+        catalog._upsert_row(conn, _row("111111", 1.5), True, "2026-12-11")
+        catalog._upsert_row(conn, _row("111111", 9.9), False)
+    assert _catalog_row("111111") == {
+        "daily_change_pct": 1.5, "price_date": "2026-12-11",
+        "prev_change_pct": None, "prev_change_date": None}
+
+
+def test_confirmed_sync_does_not_touch_metric_collected_rows():
+    """딥수집이 소유한 행은 일별시세가 두 슬롯을 직접 채우므로 목록수집이 밀지 않는다."""
+    with get_connection() as conn:
+        conn.execute(
+            """INSERT INTO stock_catalog (ticker, name, type, market, is_active,
+                   daily_change_pct, price_date, prev_change_pct, prev_change_date,
+                   catalog_updated_at)
+               VALUES ('005930', '삼성전자', 'STOCK', 'KOSPI', 1, 1.0, '2026-12-11',
+                       0.5, '2026-12-10', '2026-12-13 02:00:00')""")
+        catalog._upsert_row(conn, _row("005930", -3.0), True, "2026-12-14")
+    assert _catalog_row("005930") == {
+        "daily_change_pct": 1.0, "price_date": "2026-12-11",
+        "prev_change_pct": 0.5, "prev_change_date": "2026-12-10"}

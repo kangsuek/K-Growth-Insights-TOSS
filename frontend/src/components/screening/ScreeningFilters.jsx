@@ -14,7 +14,7 @@ const MARKET_TABS = [
  * 값이 없는(미수집) 종목도 제외된다.
  */
 export const POSITIVE_TOGGLES = [
-  { key: 'daily_change_positive', label: '등락률 +' },
+  { key: 'daily_change_positive', label: '전거래일 +' },
   { key: 'weekly_return_positive', label: '주간 +' },
   { key: 'monthly_return_positive', label: '월간 +' },
   { key: 'ytd_return_positive', label: '연간 +' },

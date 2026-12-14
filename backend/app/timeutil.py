@@ -10,7 +10,7 @@ SQLite `datetime('now')`는 **UTC** 기준 naive 문자열('YYYY-MM-DD HH:MM:SS'
 """
 from __future__ import annotations
 
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 KST = ZoneInfo("Asia/Seoul")
@@ -50,6 +50,26 @@ def last_market_close(now: datetime | None = None) -> datetime:
     while day.weekday() >= 5:  # 토(5)/일(6) 건너뜀
         day -= timedelta(days=1)
     return datetime.combine(day, MARKET_CLOSE, tzinfo=KST)
+
+
+def previous_weekday(day: date) -> date:
+    """직전 평일(전 거래일). 공휴일 달력은 없어 평일 휴장일도 거래일로 본다."""
+    day -= timedelta(days=1)
+    while day.weekday() >= 5:  # 토(5)/일(6) 건너뜀
+        day -= timedelta(days=1)
+    return day
+
+
+def session_date(at: datetime | None = None) -> date:
+    """그 시각 기준 '가장 최근에 열린' 정규장 날짜.
+
+    평일 09:00 이후면 그날(장중이든 마감 후든), 장 시작 전·주말이면 직전 평일이다.
+    종목 목록 스냅샷의 등락률(금일 등락률)이 어느 날 값인지 판정하는 데 쓴다.
+    """
+    at = (at or datetime.now(KST)).astimezone(KST)
+    if at.weekday() < 5 and at.time() >= MARKET_OPEN:
+        return at.date()
+    return previous_weekday(at.date())
 
 
 def parse_db_timestamp(value) -> datetime | None:

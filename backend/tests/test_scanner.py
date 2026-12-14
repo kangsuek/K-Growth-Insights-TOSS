@@ -300,17 +300,21 @@ def test_metrics_for_signal_uses_live_close_but_rest_stays_confirmed(monkeypatch
 # --- 상승(+) 필터 -------------------------------------------------------------
 
 def _seed_returns(rows):
-    """(ticker, 등락률, 주간, 월간, 연간) 시드 — 상승 필터 검증용."""
+    """(ticker, 전거래일 등락률, 주간, 월간, 연간) 시드 — 상승 필터 검증용.
+
+    '전거래일 +' 토글은 거래일이 화면의 전거래일과 같은 등락률만 보므로 그 날짜로 시드한다.
+    """
+    prev = scanner._change_dates()["prev"]
     with get_connection() as conn:
         for t, dc, wr, mr, yr in rows:
             conn.execute(
                 """INSERT INTO stock_catalog
                    (ticker, name, type, market, is_active, close_price,
-                    daily_change_pct, weekly_return, monthly_return, ytd_return,
+                    daily_change_pct, price_date, weekly_return, monthly_return, ytd_return,
                     catalog_updated_at)
-                   VALUES (?, ?, 'ETF', 'ETF', 1, 1000, ?, ?, ?, ?,
+                   VALUES (?, ?, 'ETF', 'ETF', 1, 1000, ?, ?, ?, ?, ?,
                            '2026-08-07 07:00:00')""",
-                (t, t, dc, wr, mr, yr),
+                (t, t, dc, prev, wr, mr, yr),
             )
 
 
@@ -498,3 +502,72 @@ def test_collect_catalog_data_resets_dropped_tickers_before_list_sync(monkeypatc
                         lambda limit=None: calls.append("sync"))
     scanner.collect_catalog_data()
     assert calls == ["reset", "sync"]
+
+
+# --- 전거래일 등락률 ---------------------------------------------------------------
+
+def test_metrics_for_stores_previous_trading_day_change(monkeypatch):
+    """딥수집은 일별시세의 최신 확정 행 앞 거래일 등락률을 전거래일 값으로 저장한다."""
+    monkeypatch.setattr(scanner, "confirmed_prices", lambda prices, now=None: prices)
+    monkeypatch.setattr(naver_client, "fetch_daily_prices", lambda code, pages=1: [
+        {"date": "2026-12-14", "close_price": 102, "change_pct": 2.0, "volume": 1},
+        {"date": "2026-12-11", "close_price": 100, "change_pct": -1.0, "volume": 1},
+        {"date": "2026-12-10", "close_price": 101, "change_pct": 0.5, "volume": 1},
+    ])
+    monkeypatch.setattr(naver_client, "fetch_trading_flow", lambda code, **kw: [])
+    row = scanner._metrics_for("069500")
+    assert row["daily_change_pct"] == 2.0 and row["metrics_date"] == "2026-12-14"
+    assert row["prev_change_pct"] == -1.0 and row["prev_change_date"] == "2026-12-11"
+
+
+def _seed_change(ticker, daily, price_date, prev=None, prev_date=None, live_at=None):
+    with get_connection() as conn:
+        conn.execute(
+            """INSERT INTO stock_catalog (ticker, name, type, market, is_active,
+                   daily_change_pct, price_date, prev_change_pct, prev_change_date,
+                   live_change_pct, live_updated_at)
+               VALUES (?, ?, 'ETF', 'ETF', 1, ?, ?, ?, ?, 0, ?)""",
+            (ticker, ticker, daily, price_date, prev, prev_date, live_at))
+
+
+def _items(**params):
+    body = client.get("/api/scanner", params={"type": "ETF", **params}).json()
+    return body, {i["ticker"]: i["prev_close_change"] for i in body["items"]}
+
+
+def test_prev_close_change_during_session_uses_latest_confirmed_slot():
+    """장중 수집(월 11:00 KST = 02:00 UTC): 금일=월, 전거래일=금 → 금요일 확정값."""
+    _seed_change("AAA", 1.5, "2026-12-11", 0.3, "2026-12-10", "2026-12-14 02:00:00")
+    body, vals = _items()
+    assert body["change_dates"]["session"] == "2026-12-14"
+    assert body["change_dates"]["prev"] == "2026-12-11"
+    assert body["change_dates"]["in_session"] is True
+    assert vals["AAA"] == 1.5
+
+
+def test_prev_close_change_after_close_uses_shifted_slot():
+    """마감 후 수집(월 16:00 KST): 최신 슬롯은 오늘(월) 값이고, 전거래일(금)은 밀린 슬롯."""
+    _seed_change("AAA", -2.0, "2026-12-14", 1.5, "2026-12-11", "2026-12-14 07:00:00")
+    body, vals = _items()
+    assert body["change_dates"]["in_session"] is False
+    assert body["change_dates"]["prev"] == "2026-12-11"
+    assert vals["AAA"] == 1.5
+
+
+def test_prev_close_change_is_null_when_no_slot_matches():
+    """전 거래일 확정 기록이 없으면(며칠 만에 수집 등) 비워 둔다 — 다른 날 값을 보여주지 않는다."""
+    _seed_change("AAA", -2.0, "2026-12-14", 0.7, "2026-12-09", "2026-12-14 07:00:00")
+    _, vals = _items()
+    assert vals["AAA"] is None
+
+
+def test_prev_close_change_sort_and_positive_filter():
+    """정렬·'전거래일 +' 토글은 화면에 보이는 전거래일 값 기준이다."""
+    live = "2026-12-14 07:00:00"  # 월 마감 후 → 전거래일 = 금
+    _seed_change("AAA", 9.0, "2026-12-14", 1.0, "2026-12-11", live)    # 전거래일 +1.0
+    _seed_change("BBB", -9.0, "2026-12-14", 3.0, "2026-12-11", live)   # 전거래일 +3.0
+    _seed_change("CCC", 5.0, "2026-12-14", -2.0, "2026-12-11", live)   # 전거래일 -2.0
+    body, _ = _items(sort_by="prev_close_change", sort_dir="desc")
+    assert [i["ticker"] for i in body["items"]] == ["BBB", "AAA", "CCC"]
+    body, _ = _items(daily_change_positive="true")
+    assert {i["ticker"] for i in body["items"]} == {"AAA", "BBB"}

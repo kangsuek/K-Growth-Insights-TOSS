@@ -32,11 +32,33 @@ export function intradayTooltip(item) {
   ].join('\n')
 }
 
+// 'YYYY-MM-DD' → 'MM/DD'
+const mmdd = (iso) => (iso ? `${iso.slice(5, 7)}/${iso.slice(8, 10)}` : '')
+
+/**
+ * 등락률 두 칸의 헤더 보조 문구(어느 날 값인지).
+ *
+ * - 금일 등락률: 마지막 종목 목록 수집이 장중이면 그 시각("12/14 11:48 기준"),
+ *   장 밖이면 그 세션의 종가("12/14 종가") — 장 마감 후 수집이면 오늘 종가 등락률이다.
+ * - 전거래일 등락률: 금일 칸 세션의 바로 전 거래일 종가("12/11 종가").
+ */
+export function changeHeaderNote(key, changeDates) {
+  if (!changeDates) return null
+  if (key === 'live_change_pct') {
+    if (!changeDates.live_at) return null
+    return changeDates.in_session
+      ? `${formatCollectedAt(changeDates.live_at)} 기준`
+      : `${mmdd(changeDates.session)} 종가`
+  }
+  if (key === 'prev_close_change') return changeDates.prev ? `${mmdd(changeDates.prev)} 종가` : null
+  return null
+}
+
 export const COLUMNS = [
   { key: 'name', label: '종목명', sortable: true },
   { key: 'live_change_pct', label: '금일 등락률', sortable: true, align: 'right' },
   { key: 'intraday_return', label: '장중(시가 대비)', sortable: true, align: 'right' },
-  { key: 'daily_change_pct', label: '종가 기준 등락률', sortable: true, align: 'right' },
+  { key: 'prev_close_change', label: '전거래일 등락률', sortable: true, align: 'right' },
   { key: 'volume', label: '거래량', sortable: true, align: 'right' },
   { key: 'weekly_return', label: '주간', sortable: true, align: 'right' },
   { key: 'monthly_return', label: '월간', sortable: true, align: 'right' },
@@ -52,7 +74,7 @@ function SortIcon({ column, sortBy, sortDir }) {
   return <span className="text-primary-500 ml-0.5">{sortDir === 'asc' ? '▲' : '▼'}</span>
 }
 
-export default function ScreeningTable({ items, total, page, pageSize, sortBy, sortDir, liveUpdatedAt, onSort, onPageChange }) {
+export default function ScreeningTable({ items, total, page, pageSize, sortBy, sortDir, changeDates, onSort, onPageChange }) {
   const navigate = useNavigate()
 
   const totalPages = Math.ceil(total / pageSize)
@@ -86,10 +108,10 @@ export default function ScreeningTable({ items, total, page, pageSize, sortBy, s
                     {col.label}
                     {col.sortable && <SortIcon column={col.key} sortBy={sortBy} sortDir={sortDir} />}
                   </span>
-                  {/* 금일 등락률은 실시간이 아니라 종목 목록 수집 시점 값 — 기준 시각을 밝힌다 */}
-                  {col.key === 'live_change_pct' && liveUpdatedAt && (
-                    <span className="block text-[10px] font-normal normal-case tracking-normal text-gray-400 dark:text-gray-500" data-testid="live-updated-at">
-                      {formatCollectedAt(liveUpdatedAt)} 기준
+                  {/* 등락률 두 칸은 어느 날 값인지 밝힌다(금일=수집 세션, 전거래일=그 전 거래일) */}
+                  {changeHeaderNote(col.key, changeDates) && (
+                    <span className="block text-[10px] font-normal normal-case tracking-normal text-gray-400 dark:text-gray-500" data-testid={`note-${col.key}`}>
+                      {changeHeaderNote(col.key, changeDates)}
                     </span>
                   )}
                 </th>
@@ -150,7 +172,7 @@ export default function ScreeningTable({ items, total, page, pageSize, sortBy, s
                     <p className="text-xs text-gray-400 dark:text-gray-500">{item.ticker}</p>
                   </div>
                 </td>
-                {/* 금일(실시간) 등락률 */}
+                {/* 금일 등락률 — 마지막 종목 목록 수집 시점(장 마감 후면 오늘 종가) */}
                 <td className={`px-3 py-2.5 text-right font-medium tabular-nums ${getChangeColor(item.live_change_pct)}`}>
                   {formatPercent(item.live_change_pct)}
                 </td>
@@ -161,9 +183,9 @@ export default function ScreeningTable({ items, total, page, pageSize, sortBy, s
                 >
                   {formatPercent(item.intraday_return)}
                 </td>
-                {/* 종가 기준 등락률 */}
-                <td className={`px-3 py-2.5 text-right font-medium tabular-nums ${getChangeColor(item.daily_change_pct)}`}>
-                  {formatPercent(item.daily_change_pct)}
+                {/* 전거래일 등락률 — 금일 칸 세션의 바로 전 거래일 종가 기준 */}
+                <td className={`px-3 py-2.5 text-right font-medium tabular-nums ${getChangeColor(item.prev_close_change)}`}>
+                  {formatPercent(item.prev_close_change)}
                 </td>
                 {/* 거래량 */}
                 <td className="px-3 py-2.5 text-right text-gray-600 dark:text-gray-400 tabular-nums">

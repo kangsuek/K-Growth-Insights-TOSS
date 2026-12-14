@@ -26,7 +26,7 @@ export const SORT_OPTIONS = [
   { value: 'ytd_return', label: '연간수익률(YTD)' },
   { value: 'live_change_pct', label: '금일 등락률' },
   { value: 'intraday_return', label: '장중(시가 대비)' },
-  { value: 'daily_change_pct', label: '종가 기준 등락률' },
+  { value: 'prev_close_change', label: '전거래일 등락률' },
   { value: 'volume', label: '거래량' },
   { value: 'foreign_net', label: '외국인' },
   { value: 'institutional_net', label: '기관' },
@@ -296,8 +296,6 @@ export default function Screening() {
   const intradayDate = data?.intraday_session?.date
   const intradaySessionLabel = intradayDate ? `${intradayDate.slice(5, 7)}/${intradayDate.slice(8, 10)} 세션` : ''
   const priceUpdatedAt = latestOf('price_updated_at')
-  // '금일 등락률'은 실시간이 아니라 종목 목록을 받은 시점 값이라 기준 시각을 함께 보여준다.
-  const liveUpdatedAt = latestOf('live_updated_at')
 
   return (
     <div className="animate-fadeIn">
@@ -558,7 +556,7 @@ export default function Screening() {
               pageSize={filters.page_size}
               sortBy={filters.sort_by}
               sortDir={filters.sort_dir}
-              liveUpdatedAt={liveUpdatedAt}
+              changeDates={data?.change_dates}
               onSort={handleSort}
               onPageChange={handlePageChange}
             />

@@ -66,3 +66,21 @@ def test_market_hours_converts_other_timezones_to_kst():
     # 2026-08-07 01:00 UTC = 10:00 KST(장중)
     utc_intraday = datetime(2026, 8, 7, 1, 0, tzinfo=timezone.utc)
     assert timeutil.is_market_hours(utc_intraday)
+
+
+def test_previous_weekday_skips_weekend():
+    from datetime import date
+    assert timeutil.previous_weekday(date(2026, 12, 14)) == date(2026, 12, 11)  # 월 → 금
+    assert timeutil.previous_weekday(date(2026, 12, 15)) == date(2026, 12, 14)  # 화 → 월
+    assert timeutil.previous_weekday(date(2026, 12, 13)) == date(2026, 12, 11)  # 일 → 금
+
+
+def test_session_date_follows_market_open():
+    from datetime import date
+    kst = timeutil.KST
+    # 평일 09:00 이후면 그날(장중·마감 후 모두)
+    assert timeutil.session_date(datetime(2026, 12, 14, 11, 0, tzinfo=kst)) == date(2026, 12, 14)
+    assert timeutil.session_date(datetime(2026, 12, 14, 18, 0, tzinfo=kst)) == date(2026, 12, 14)
+    # 장 시작 전·주말이면 직전 평일
+    assert timeutil.session_date(datetime(2026, 12, 14, 8, 30, tzinfo=kst)) == date(2026, 12, 11)
+    assert timeutil.session_date(datetime(2026, 12, 13, 11, 0, tzinfo=kst)) == date(2026, 12, 11)

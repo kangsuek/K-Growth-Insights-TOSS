@@ -173,7 +173,8 @@ def get_progress() -> dict:
         return dict(_progress)
 
 
-def _upsert_row(conn, row: dict, price_confirmed: bool = True) -> None:
+def _upsert_row(conn, row: dict, price_confirmed: bool = True,
+                price_date: str | None = None) -> None:
     """카탈로그 종목 1건 upsert(stock_catalog).
 
     발굴 필터용 market 값은 ETF는 'ETF', 주식은 시장(KOSPI/KOSDAQ)으로 둔다.
@@ -195,11 +196,27 @@ def _upsert_row(conn, row: dict, price_confirmed: bool = True) -> None:
     8,605,755 / marketValue 4,796,865다(marketValue는 정규장 직후 스냅샷이라 시간외가
     빠진다). 한 컬럼을 두 경로가 쓰면 나중에 돈 쪽이 이겨 값이 오락가락하므로, 딥수집
     대상은 일별시세(지표수집)가, 나머지는 marketValue(여기)가 각각 소유한다.
+
+    price_date는 확정 스냅샷의 거래일(기본: 가장 최근 장 마감일)이다. 새 거래일 값이
+    들어오면 기존 확정 등락률을 prev_change_pct/prev_change_date로 한 칸 밀어 보관한다 —
+    종목별 시세 이력이 없는 이 경로에서 '전거래일 등락률'을 보여줄 유일한 근거다
+    (마감 후 수집하면 daily_change_pct가 오늘 값으로 바뀌므로). 같은 거래일 재수집은 밀지 않는다.
     """
+    if price_confirmed and price_date is None:
+        price_date = timeutil.last_market_close().date().isoformat()
     market = "ETF" if row["type"] == "ETF" else row.get("exchange")
     # 장중이면 시세 컬럼을 UPDATE 대상에서 뺀다(updated_at은 시세 스냅샷 시각이라 함께 뺀다).
     # 지표수집이 채운 행은 그쪽 값을 남긴다(CASE WHEN — 무자격 컬럼명은 기존 행을 가리킨다).
-    price_set = """,
+    # UPDATE의 우변은 모두 갱신 전 값을 본다 — prev_*는 덮어쓰기 전 daily_change_pct/price_date를 받는다.
+    shift = ("catalog_updated_at IS NULL AND price_date IS NOT NULL "
+             "AND price_date < excluded.price_date")
+    price_set = f""",
+            prev_change_pct=CASE WHEN {shift}
+                             THEN daily_change_pct ELSE prev_change_pct END,
+            prev_change_date=CASE WHEN {shift}
+                             THEN price_date ELSE prev_change_date END,
+            price_date=CASE WHEN catalog_updated_at IS NULL
+                             THEN excluded.price_date ELSE price_date END,
             close_price=CASE WHEN catalog_updated_at IS NULL
                              THEN excluded.close_price ELSE close_price END,
             daily_change_pct=CASE WHEN catalog_updated_at IS NULL
@@ -214,8 +231,8 @@ def _upsert_row(conn, row: dict, price_confirmed: bool = True) -> None:
         f"""
         INSERT INTO stock_catalog
             (ticker, name, type, market, market_value, live_change_pct, live_updated_at,
-             close_price, daily_change_pct, volume, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, datetime('now'), ?, ?, ?, {now_expr})
+             close_price, daily_change_pct, volume, price_date, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, datetime('now'), ?, ?, ?, ?, {now_expr})
         ON CONFLICT(ticker) DO UPDATE SET
             name=excluded.name,
             type=excluded.type,
@@ -228,7 +245,8 @@ def _upsert_row(conn, row: dict, price_confirmed: bool = True) -> None:
          row.get("market_value"), row.get("daily_change_pct"),
          row.get("close_price") if price_confirmed else None,
          row.get("daily_change_pct") if price_confirmed else None,
-         row.get("volume") if price_confirmed else None),
+         row.get("volume") if price_confirmed else None,
+         price_date if price_confirmed else None),
     )
 
 
@@ -243,6 +261,7 @@ def sync_catalog_detailed(limit: int | None = None) -> dict:
     seen: set[str] = set()  # 이번 수집에서 반환된 ticker(잔존 행 정리에 사용)
     # 수집 시작 시점으로 한 번만 판정한다(수집 도중 마감 시각을 넘겨도 한 수집은 한 기준).
     price_confirmed = timeutil.is_close_confirmed()
+    price_date = timeutil.last_market_close().date().isoformat() if price_confirmed else None
     with _lock:
         _progress.update(status="in_progress", step_index=0, items_collected=0,
                          message="종목 목록 수집 시작...")
@@ -253,7 +272,7 @@ def sync_catalog_detailed(limit: int | None = None) -> dict:
                     _progress.update(step_index=_STEP[mkt], message=f"{mkt} 종목 수집 중...")
                 rows = naver_client.fetch_market_catalog(mkt, limit=limit)
                 for row in rows:
-                    _upsert_row(conn, row, price_confirmed)
+                    _upsert_row(conn, row, price_confirmed, price_date)
                     seen.add(row["ticker"])
                     if row["type"] == "ETF":
                         etf_count += 1

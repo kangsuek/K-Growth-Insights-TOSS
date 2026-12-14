@@ -50,7 +50,7 @@ describe('상승(+) 토글', () => {
 
   it('등락률·주간·월간·연간 + 토글이 모두 있다', () => {
     renderFilters()
-    for (const label of ['등락률 +', '주간 +', '월간 +', '연간 +']) {
+    for (const label of ['전거래일 +', '주간 +', '월간 +', '연간 +']) {
       expect(screen.getByLabelText(label)).toBeInTheDocument()
     }
     // 기존 수급 토글도 그대로 있어야 한다
@@ -62,7 +62,7 @@ describe('상승(+) 토글', () => {
     const user = userEvent.setup()
     const changes = renderFilters()
 
-    await user.click(screen.getByLabelText('등락률 +'))
+    await user.click(screen.getByLabelText('전거래일 +'))
     expect(changes.at(-1)).toEqual({ daily_change_positive: true })
   })
 

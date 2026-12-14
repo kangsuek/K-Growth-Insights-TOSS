@@ -256,3 +256,42 @@ def test_session_falls_back_to_latest_day_and_skips_bad_dates():
     day, session = scanner._pick_intraday_session(bars)
     assert day == "2026-10-02" and len(session) == 5
     assert scanner._pick_intraday_session([]) == (None, [])
+
+
+def test_migration_backfills_catalog_price_date(tmp_path, monkeypatch):
+    """price_date 컬럼을 새로 만들 때 기존 행의 거래일을 채운다.
+
+    딥수집 행은 metrics_date, 나머지는 확정 스냅샷 시각(updated_at, UTC)의 직전 장 마감일.
+    """
+    db_file = tmp_path / "old.db"
+    conn = sqlite3.connect(db_file)
+    conn.execute("CREATE TABLE stock_catalog (ticker TEXT PRIMARY KEY, name TEXT NOT NULL, "
+                 "type TEXT NOT NULL DEFAULT 'STOCK', close_price REAL, metrics_date TEXT, "
+                 "catalog_updated_at TEXT, updated_at TEXT)")
+    conn.execute("INSERT INTO stock_catalog VALUES ('DEEP', 'd', 'ETF', 1, '2026-12-11', "
+                 "'2026-12-13 02:00:00', NULL)")
+    # 일요일 12/13 11:56 KST 수집 → 직전 장 마감 = 금 12/11
+    conn.execute("INSERT INTO stock_catalog VALUES ('LIST', 'l', 'STOCK', 1, NULL, NULL, "
+                 "'2026-12-13 02:56:00')")
+    conn.commit()
+    conn.close()
+    monkeypatch.setattr(database, "DATABASE_PATH", str(db_file))
+    database.init_db()
+    with get_connection() as c:
+        got = {r["ticker"]: r["price_date"] for r in c.execute("SELECT ticker, price_date FROM stock_catalog")}
+    assert got == {"DEEP": "2026-12-11", "LIST": "2026-12-11"}
+
+
+def test_backfill_recovers_when_column_exists_but_empty(tmp_path, monkeypatch):
+    """컬럼만 추가되고 백필이 중단된 DB도 다음 기동에 빈 칸을 채운다(이미 채워진 값은 유지)."""
+    monkeypatch.setattr(database, "DATABASE_PATH", str(tmp_path / "t.db"))
+    database.init_db()
+    with get_connection() as c:
+        c.execute("INSERT INTO stock_catalog (ticker, name, metrics_date, catalog_updated_at) "
+                  "VALUES ('DEEP', 'd', '2026-12-11', '2026-12-13 02:00:00')")
+        c.execute("INSERT INTO stock_catalog (ticker, name, metrics_date, catalog_updated_at, price_date) "
+                  "VALUES ('KEEP', 'k', '2026-12-11', '2026-12-13 02:00:00', '2026-12-14')")
+    database.init_db()
+    with get_connection() as c:
+        got = {r["ticker"]: r["price_date"] for r in c.execute("SELECT ticker, price_date FROM stock_catalog")}
+    assert got == {"DEEP": "2026-12-11", "KEEP": "2026-12-14"}
