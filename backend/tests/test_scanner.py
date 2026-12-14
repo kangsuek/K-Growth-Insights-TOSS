@@ -442,3 +442,59 @@ def test_collect_catalog_data_continues_when_list_sync_fails(monkeypatch):
     monkeypatch.setattr(scanner.catalog, "sync_catalog_detailed", _boom)
     result = scanner.collect_catalog_data()
     assert result["status"] == "completed"
+
+
+def _seed_metric_row(conn, ticker, ty, mkt, mv, collected=True):
+    """딥수집 지표가 채워진(또는 비어 있는) 카탈로그 행."""
+    conn.execute(
+        """INSERT INTO stock_catalog
+           (ticker, name, type, market, is_active, market_value, close_price,
+            weekly_return, foreign_net, macd_cross_signal, metrics_date,
+            intraday_date, intraday_return, catalog_updated_at)
+           VALUES (?, ?, ?, ?, 1, ?, 1000, ?, ?, ?, ?, ?, ?, ?)""",
+        (ticker, ticker, ty, mkt, mv,
+         -22.5 if collected else None, 100 if collected else None,
+         "golden" if collected else None, "2026-11-18" if collected else None,
+         "2026-11-18" if collected else None, 1.5 if collected else None,
+         "2026-11-18 09:04:19" if collected else None),
+    )
+
+
+def test_reset_clears_metrics_of_tickers_dropped_from_top_n(monkeypatch):
+    """시총 상위 N에서 빠진 주식은 딥수집이 더는 갱신하지 않으므로 지표를 비운다.
+
+    비우지 않으면 그때의 수익률·수급·신호가 현재 값처럼 계속 화면·추천에 섞인다.
+    """
+    monkeypatch.setattr(scanner, "KOSPI_TOP_N_SUPPLY", 1)
+    monkeypatch.setattr(scanner, "KOSDAQ_TOP_N_SUPPLY", 1)
+    with get_connection() as conn:
+        _seed_metric_row(conn, "069500", "ETF", "ETF", 1)          # ETF — 항상 대상
+        _seed_metric_row(conn, "005930", "STOCK", "KOSPI", 300)    # 상위 N 안
+        _seed_metric_row(conn, "111111", "STOCK", "KOSPI", 100)    # 상위 N 밖 → 정리
+        _seed_metric_row(conn, "222222", "STOCK", "KOSDAQ", 10)    # 상위 N 밖 → 정리
+        _seed_metric_row(conn, "196170", "STOCK", "KOSDAQ", 90)    # 상위 N 안
+        _seed_metric_row(conn, "333333", "STOCK", "KOSDAQ", 5, collected=False)  # 원래 미수집
+        cleared = scanner._reset_out_of_target_metrics(conn)
+    assert cleared == 2
+
+    with get_connection() as conn:
+        rows = {r["ticker"]: dict(r) for r in conn.execute("SELECT * FROM stock_catalog")}
+    for t in ("111111", "222222"):
+        # 시세 스냅샷도 비워야 종목목록수집이 확정값으로 다시 채운다(장중엔 옛 종가가 남지 않게).
+        for col in (*scanner._DEEP_METRIC_COLUMNS, *scanner._DEEP_PRICE_COLUMNS):
+            assert rows[t][col] is None, (t, col)
+    for t in ("069500", "005930", "196170"):
+        assert rows[t]["weekly_return"] == -22.5
+        assert rows[t]["catalog_updated_at"] is not None
+        assert rows[t]["close_price"] == 1000
+
+
+def test_collect_catalog_data_resets_dropped_tickers_before_list_sync(monkeypatch):
+    """정리는 종목목록수집보다 먼저 — 그래야 이어지는 목록수집이 시세를 최신으로 채운다."""
+    calls = []
+    monkeypatch.setattr(scanner, "_reset_out_of_target_metrics",
+                        lambda conn: calls.append("reset") or 0)
+    monkeypatch.setattr(scanner.catalog, "sync_catalog_detailed",
+                        lambda limit=None: calls.append("sync"))
+    scanner.collect_catalog_data()
+    assert calls == ["reset", "sync"]

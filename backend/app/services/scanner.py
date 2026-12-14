@@ -242,6 +242,48 @@ def _supply_target_groups(conn, only_missing: bool = False) -> list[tuple[str, l
     return groups
 
 
+# 딥수집이 채우는 지표 컬럼 + 금일 추세(분봉) 컬럼. 딥수집 대상에서 빠진 종목은 이 값들이
+# 더 이상 갱신되지 않으므로 비운다(_reset_out_of_target_metrics).
+_DEEP_METRIC_COLUMNS = (
+    "weekly_return", "monthly_return", "ytd_return", "ytd_base_date", "ytd_base_price",
+    "metrics_date", "trend_r2", "trend_mdd", "trend_win_rate", "trend_above_ma",
+    "foreign_net", "institutional_net", "macd_cross_signal", "rsi_zone_entered",
+    "catalog_updated_at",
+    "intraday_date", "intraday_return", "intraday_r2", "intraday_mdd",
+    "intraday_above_open", "intraday_updated_at",
+)
+# 딥수집이 소유하던 시세 스냅샷. 비워 두면 종목목록수집이 확정값으로 다시 채운다(장중이면
+# 마감 후 — 신규 종목과 같은 규칙). 남겨 두면 장중엔 옛 종가·등락률이 그대로 보인다.
+_DEEP_PRICE_COLUMNS = ("close_price", "daily_change_pct", "volume", "updated_at")
+
+
+def _reset_out_of_target_metrics(conn) -> int:
+    """시총 상위 N에서 빠진 주식의 딥수집 지표를 비운다. 비운 종목 수를 반환.
+
+    한 번 지표를 받은 종목은 종목목록수집이 시세(종가·등락률·거래량)를 건드리지 않는다
+    (catalog.py — 딥수집이 소유). 그런데 시총 순위가 밀려 딥수집 대상에서 빠지면 어느
+    쪽도 갱신하지 않아, 그때의 종가·수익률·수급·신호가 현재 값처럼 계속 보였다
+    (예: 11월 값이 12월 화면·추천에 섞임). catalog_updated_at과 시세 스냅샷까지 비워 시세
+    소유권을 종목목록수집에 돌려주고, 수익률·수급은 다른 비대상 종목처럼 미수집('-')으로 둔다.
+    ETF는 전부 딥수집 대상이라 해당 없다.
+    """
+    targets = {t for _, tickers in _supply_target_groups(conn) for t in tickers}
+    stale = [
+        r["ticker"] for r in conn.execute(
+            "SELECT ticker FROM stock_catalog "
+            "WHERE type!='ETF' AND catalog_updated_at IS NOT NULL"
+        )
+        if r["ticker"] not in targets
+    ]
+    if not stale:
+        return 0
+    set_sql = ", ".join(f"{col}=NULL" for col in (*_DEEP_METRIC_COLUMNS, *_DEEP_PRICE_COLUMNS))
+    conn.executemany(
+        f"UPDATE stock_catalog SET {set_sql} WHERE ticker=?", [(t,) for t in stale])
+    logger.info("[scanner] 딥수집 대상에서 빠진 %d개 종목의 지표를 비움", len(stale))
+    return len(stale)
+
+
 def count_missing_metrics() -> int:
     """딥수집 대상 중 아직 지표를 못 받은 종목 수."""
     with get_connection() as conn:
@@ -416,8 +458,16 @@ def collect_catalog_data(only_missing: bool = False) -> dict:
     시총(상위 N 선별 기준)·금일 실시간 등락률(live_change_pct)은 이 단계에서만
     갱신되므로, 여기서 건너뛰면 화면의 '금일 등락률'이 계속 비어 있게 된다.
     페이지 단위 API 몇 번이라 딥수집(종목별 개별 조회)보다 훨씬 가볍다.
+
+    목록수집 **전에** 딥수집 대상에서 빠진 종목의 지표를 비운다 — 그래야 바로 이어지는
+    목록수집이 그 종목들의 시세를 최신으로 채운다(_reset_out_of_target_metrics).
     """
     _cancel.clear()
+    try:
+        with get_connection() as conn:
+            _reset_out_of_target_metrics(conn)
+    except Exception as exc:  # noqa: BLE001 - 정리 실패해도 수집은 계속 진행
+        logger.warning("[scanner] 대상 밖 종목 지표 정리 실패: %s", exc)
     try:
         catalog.sync_catalog_detailed(limit=None)
     except Exception as exc:  # noqa: BLE001 - 목록 동기화 실패해도 딥수집은 계속 진행
@@ -530,6 +580,8 @@ def _row_to_item(row, registered: set) -> dict:
         "market": d.get("market"), "sector": d.get("sector"),
         "close_price": d.get("close_price"), "daily_change_pct": d.get("daily_change_pct"),
         "live_change_pct": d.get("live_change_pct"),
+        # live_change_pct를 언제 받았는지 — '금일 등락률'이 실시간이 아니라 수집 시점 값이라서.
+        "live_updated_at": timeutil.to_kst_iso(d.get("live_updated_at")),
         "volume": d.get("volume"), "weekly_return": d.get("weekly_return"),
         "monthly_return": d.get("monthly_return"), "ytd_return": d.get("ytd_return"),
         "ytd_base_date": d.get("ytd_base_date"),

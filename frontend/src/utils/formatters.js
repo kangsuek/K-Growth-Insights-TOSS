@@ -16,3 +16,14 @@ export function formatSignedNumber(num) {
   const sign = num > 0 ? '+' : ''
   return `${sign}${num.toLocaleString('ko-KR')}`
 }
+
+// ISO 타임스탬프(예: "2026-07-20T16:10:00")를 "07/20 16:10" 형태로 표시
+export function formatCollectedAt(iso) {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  const mm = String(d.getMonth() + 1).padStart(2, '0')
+  const dd = String(d.getDate()).padStart(2, '0')
+  const hh = String(d.getHours()).padStart(2, '0')
+  const mi = String(d.getMinutes()).padStart(2, '0')
+  return `${mm}/${dd} ${hh}:${mi}`
+}

@@ -99,3 +99,24 @@ describe('장중(시가 대비) 툴팁', () => {
       .toContain('09:30 이후')
   })
 })
+
+describe('금일 등락률 기준 시각', () => {
+  const renderTable = (liveUpdatedAt) => renderWithProviders(
+    <ScreeningTable
+      items={[{ ...baseItem, ticker: '069500', name: '종목', live_change_pct: 1.2 }]}
+      total={1} page={1} pageSize={20} liveUpdatedAt={liveUpdatedAt}
+      sortBy="weekly_return" sortDir="desc" onSort={() => {}} onPageChange={() => {}}
+    />
+  )
+
+  it('수집 시각이 있으면 헤더 아래에 "MM/DD HH:mm 기준"을 표시한다', () => {
+    renderTable('2026-12-13T11:57:34+09:00')
+    // 테스트 환경의 시간대와 무관하게 형식만 확인한다.
+    expect(screen.getByTestId('live-updated-at').textContent).toMatch(/^\d{2}\/\d{2} \d{2}:\d{2} 기준$/)
+  })
+
+  it('수집 시각이 없으면 표시하지 않는다', () => {
+    renderTable(null)
+    expect(screen.queryByTestId('live-updated-at')).not.toBeInTheDocument()
+  })
+})

@@ -121,6 +121,7 @@ CREATE TABLE IF NOT EXISTS stock_catalog (
     close_price        REAL,      -- 최신 종가(스크리닝용 스냅샷, 장중엔 직전 확정 거래일 값 유지)
     daily_change_pct   REAL,      -- 종가 기준 등락률(위와 동일하게 장중엔 확정값만 갱신)
     live_change_pct    REAL,      -- 금일(실시간) 등락률 — 장중에도 매 수집마다 그대로 갱신
+    live_updated_at    TEXT,      -- live_change_pct 갱신 시각(UTC) — 화면에 '기준 시각'으로 표시
     volume             INTEGER,
     weekly_return      REAL,      -- 주간 수익률
     monthly_return     REAL,      -- 월간 수익률
@@ -262,6 +263,7 @@ _CATALOG_ADDED_COLUMNS = {
     "close_price": "REAL",
     "daily_change_pct": "REAL",
     "live_change_pct": "REAL",
+    "live_updated_at": "TEXT",
     "volume": "INTEGER",
     "weekly_return": "REAL",
     "monthly_return": "REAL",

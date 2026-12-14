@@ -72,7 +72,7 @@ const HeatmapCell = (props) => {
 
   const tooltipText = [
     name,
-    closePrice ? `현재가: ${formatPrice(closePrice)}원` : '',
+    closePrice ? `종가: ${formatPrice(closePrice)}원` : '',
     changePct != null ? `주간: ${weeklyStr}` : '',
     dailyChangePct != null ? `등락: ${dailyStr}` : '',
     foreignNet != null ? `외국인: ${formatNet(foreignNet)}` : '',
@@ -170,6 +170,8 @@ export default function ScreeningHeatmap({ items }) {
       return {
         name: item.name,
         ticker: item.ticker,
+        type: item.type,
+        sector: item.sector,
         size,
         changePct: item.weekly_return,
         closePrice: item.close_price,
@@ -191,8 +193,9 @@ export default function ScreeningHeatmap({ items }) {
           addStock: {
             ticker: node.ticker,
             name: node.name,
-            type: 'ETF',
-            theme: '',
+            // 코스피·코스닥 종목도 히트맵에 나오므로 실제 유형을 넘긴다(테이블과 동일).
+            type: node.type || 'ETF',
+            theme: node.sector || '',
           },
         },
       })
@@ -212,7 +215,7 @@ export default function ScreeningHeatmap({ items }) {
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
           <span className="inline-block w-3 h-3 rounded" style={{ background: '#dc2626' }} /> 상승
-          <span className="inline-block w-3 h-3 rounded" style={{ background: '#9ca3af' }} /> 보합
+          <span className="inline-block w-3 h-3 rounded" style={{ background: '#9ca3af' }} /> 데이터 없음
           <span className="inline-block w-3 h-3 rounded" style={{ background: '#3b82f6' }} /> 하락
           <span className="ml-2 inline-block w-3 h-3 rounded border-2" style={{ borderColor: '#00e5ff' }} /> 등록 종목
         </div>

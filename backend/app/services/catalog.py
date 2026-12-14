@@ -213,15 +213,16 @@ def _upsert_row(conn, row: dict, price_confirmed: bool = True) -> None:
     conn.execute(
         f"""
         INSERT INTO stock_catalog
-            (ticker, name, type, market, market_value, live_change_pct,
+            (ticker, name, type, market, market_value, live_change_pct, live_updated_at,
              close_price, daily_change_pct, volume, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, {now_expr})
+        VALUES (?, ?, ?, ?, ?, ?, datetime('now'), ?, ?, ?, {now_expr})
         ON CONFLICT(ticker) DO UPDATE SET
             name=excluded.name,
             type=excluded.type,
             market=excluded.market,
             market_value=excluded.market_value,
-            live_change_pct=excluded.live_change_pct{price_set}
+            live_change_pct=excluded.live_change_pct,
+            live_updated_at=excluded.live_updated_at{price_set}
         """,
         (row["ticker"], row["name"] or row["ticker"], row["type"], market,
          row.get("market_value"), row.get("daily_change_pct"),

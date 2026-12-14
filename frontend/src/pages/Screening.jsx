@@ -10,6 +10,7 @@ import LoadingIndicator from '../components/common/LoadingIndicator'
 import StepProgressBar from '../components/common/StepProgressBar'
 import { useToast } from '../contexts/ToastContext'
 import { CACHE_STALE_TIME_FAST } from '../constants'
+import { formatCollectedAt } from '../utils/formatters'
 
 const TABS = [
   { id: 'search', label: '조건 검색' },
@@ -31,17 +32,6 @@ export const SORT_OPTIONS = [
   { value: 'institutional_net', label: '기관' },
   { value: 'name', label: '종목명' },
 ]
-
-// ISO 타임스탬프(예: "2026-07-20T16:10:00")를 "07/20 16:10" 형태로 표시
-function formatCollectedAt(iso) {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return iso
-  const mm = String(d.getMonth() + 1).padStart(2, '0')
-  const dd = String(d.getDate()).padStart(2, '0')
-  const hh = String(d.getHours()).padStart(2, '0')
-  const mi = String(d.getMinutes()).padStart(2, '0')
-  return `${mm}/${dd} ${hh}:${mi}`
-}
 
 const DEFAULT_FILTERS = {
   q: undefined,
@@ -306,12 +296,14 @@ export default function Screening() {
   const intradayDate = data?.intraday_session?.date
   const intradaySessionLabel = intradayDate ? `${intradayDate.slice(5, 7)}/${intradayDate.slice(8, 10)} 세션` : ''
   const priceUpdatedAt = latestOf('price_updated_at')
+  // '금일 등락률'은 실시간이 아니라 종목 목록을 받은 시점 값이라 기준 시각을 함께 보여준다.
+  const liveUpdatedAt = latestOf('live_updated_at')
 
   return (
     <div className="animate-fadeIn">
       <PageHeader
         title="종목 발굴"
-        subtitle="ETF 조건 검색 및 테마 탐색"
+        subtitle="종목 조건 검색 및 테마 탐색"
       />
 
       {/* 탭 바 + 데이터 수집 버튼 */}
@@ -546,7 +538,7 @@ export default function Screening() {
 
           {filters.signal_alert && (
             <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
-              실시간 가격으로 골든크로스·데드크로스·RSI 존 진입을 판정함.
+              데이터 수집 시점 가격으로 골든크로스·데드크로스·RSI 존 진입을 판정합니다.
             </p>
           )}
 
@@ -566,6 +558,7 @@ export default function Screening() {
               pageSize={filters.page_size}
               sortBy={filters.sort_by}
               sortDir={filters.sort_dir}
+              liveUpdatedAt={liveUpdatedAt}
               onSort={handleSort}
               onPageChange={handlePageChange}
             />

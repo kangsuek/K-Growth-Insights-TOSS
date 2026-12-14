@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom'
-import { formatNumber, formatSignedNumber, formatPercent, getChangeColor } from '../../utils/formatters'
+import { formatNumber, formatSignedNumber, formatPercent, getChangeColor, formatCollectedAt } from '../../utils/formatters'
 import { getSignalBadges } from '../../utils/signalBadges'
 
 /**
@@ -52,7 +52,7 @@ function SortIcon({ column, sortBy, sortDir }) {
   return <span className="text-primary-500 ml-0.5">{sortDir === 'asc' ? '▲' : '▼'}</span>
 }
 
-export default function ScreeningTable({ items, total, page, pageSize, sortBy, sortDir, onSort, onPageChange }) {
+export default function ScreeningTable({ items, total, page, pageSize, sortBy, sortDir, liveUpdatedAt, onSort, onPageChange }) {
   const navigate = useNavigate()
 
   const totalPages = Math.ceil(total / pageSize)
@@ -86,6 +86,12 @@ export default function ScreeningTable({ items, total, page, pageSize, sortBy, s
                     {col.label}
                     {col.sortable && <SortIcon column={col.key} sortBy={sortBy} sortDir={sortDir} />}
                   </span>
+                  {/* 금일 등락률은 실시간이 아니라 종목 목록 수집 시점 값 — 기준 시각을 밝힌다 */}
+                  {col.key === 'live_change_pct' && liveUpdatedAt && (
+                    <span className="block text-[10px] font-normal normal-case tracking-normal text-gray-400 dark:text-gray-500" data-testid="live-updated-at">
+                      {formatCollectedAt(liveUpdatedAt)} 기준
+                    </span>
+                  )}
                 </th>
               ))}
             </tr>
@@ -200,7 +206,7 @@ export default function ScreeningTable({ items, total, page, pageSize, sortBy, s
       {totalPages > 1 && (
         <div className="flex items-center justify-between px-4 py-3 border-t border-gray-200 dark:border-gray-700">
           <p className="text-sm text-gray-500 dark:text-gray-400">
-            총 {total.toLocaleString()}개 중 {(page - 1) * pageSize + 1}-{Math.min(page * pageSize, total)}
+            총 {total.toLocaleString('ko-KR')}개 중 {(page - 1) * pageSize + 1}-{Math.min(page * pageSize, total)}
           </p>
           <div className="flex items-center gap-1">
             <button

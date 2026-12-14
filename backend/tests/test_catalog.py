@@ -179,11 +179,13 @@ def test_sync_catalog_updates_live_change_pct_during_market_hours(monkeypatch):
 
     with get_connection() as conn:
         row = dict(conn.execute(
-            "SELECT close_price, daily_change_pct, live_change_pct "
+            "SELECT close_price, daily_change_pct, live_change_pct, live_updated_at "
             "FROM stock_catalog WHERE ticker='005930'").fetchone())
     assert row["close_price"] == 100000       # 확정값 유지
     assert row["daily_change_pct"] == 0.49    # 확정값 유지
     assert row["live_change_pct"] == 29.87    # 실시간 값으로 갱신
+    # 화면이 '금일 등락률' 기준 시각을 보여줄 수 있게 갱신 시각도 함께 기록한다(장중 포함).
+    assert row["live_updated_at"] is not None
 
 
 @respx.mock
