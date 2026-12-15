@@ -27,19 +27,20 @@ const IndexCard = ({ index, onClick }) => {
   return (
     <button
       onClick={() => onClick(index)}
-      className={`flex items-center justify-between px-4 py-2.5 rounded-lg border ${bgColor} w-full text-left hover:brightness-95 dark:hover:brightness-110 transition-all cursor-pointer`}
+      className={`flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:justify-between px-4 py-2.5 rounded-lg border ${bgColor} w-full text-left hover:brightness-95 dark:hover:brightness-110 transition-all cursor-pointer`}
     >
       <div className="flex items-center gap-2">
-        <span className="text-xs font-semibold text-gray-600 dark:text-gray-400">{index.name}</span>
+        <span className="text-xs font-semibold text-gray-600 dark:text-gray-400 whitespace-nowrap">{index.name}</span>
         <svg className="w-3 h-3 text-gray-400 dark:text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z" />
         </svg>
       </div>
-      <div className="flex items-center gap-3">
-        <span className="text-sm font-bold text-gray-900 dark:text-gray-100">
+      {/* 좁은 화면(휴대폰)에선 이름 아래로 내리고, 등락이 안 들어가면 다음 줄로 넘긴다 */}
+      <div className="flex flex-wrap items-baseline gap-x-2 sm:gap-x-3">
+        <span className="text-sm font-bold text-gray-900 dark:text-gray-100 whitespace-nowrap">
           {index.close_price.toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
         </span>
-        <span className={`text-xs font-semibold ${changeColor}`}>
+        <span className={`text-xs font-semibold whitespace-nowrap ${changeColor}`}>
           {changeSign}{index.change.toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           {' '}
           ({changeSign}{index.change_ratio.toFixed(2)}%)
