@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import logging
 import math
+from datetime import datetime
 
-from app import config
+from app import config, timeutil
 from app.config import PRICE_PAGES, TRADING_FLOW_PAGES
 from app.database import get_connection
 from app.models import CollectResult
@@ -21,19 +22,86 @@ logger = logging.getLogger(__name__)
 _PRICE_PAGE_SIZE = 60
 
 
-def collect_prices(ticker: str, pages: int = PRICE_PAGES, days: int | None = None) -> int:
+def _premarket_today(now: datetime | None = None) -> str | None:
+    """정규장 시작(09:00 KST) 전이면 오늘 날짜(ISO), 아니면 None.
+
+    네이버 일별 시세는 NXT 프리마켓(08:00~)이 열리면 '오늘' 행을 만들어 거래가 얇은
+    시간외 가격을 종가로, 등락률을 0으로 내려준다(2026-12-15 08:26 005930 실측:
+    전일 175,200원인데 오늘 행 175,500원·0.0%). 이 행이 저장되면 비교·상세 등은
+    오늘 종가로, 실시간 매니저는 기준가(close/(1+0%))로 잘못 쓴다.
+    정규장 중(09:00~)의 오늘 행은 저장한다 — 실시간 매니저가 그 행의 등락률로 배당락까지
+    반영한 기준가를 역산하기 때문이다(realtime._load_today_base). 단 9시 직후에도 장전
+    모양 행이 한동안 내려오므로 그런 행은 _is_preopen_shaped로 따로 거른다.
+    """
+    now = (now or datetime.now(timeutil.KST)).astimezone(timeutil.KST)
+    return now.date().isoformat() if now.time() < timeutil.MARKET_OPEN else None
+
+
+def _is_preopen_shaped(row: dict, prev_close: float | None) -> bool:
+    """정규장 체결이 아직 반영되지 않은 '장전 모양' 오늘 행인지.
+
+    09:00이 지나도 네이버는 한동안 장전 행을 계속 내려준다(2026-12-15 4초 간격 실측:
+    09:01:07까지 005930·000660·0148J0·069500 모두 등락률 0.0%, 이후 09:01:28까지도 캐시
+    서버마다 새 값과 장전 값이 번갈아 왔다). 장전 행은 등락률이 0인데
+      - 거래량이 0이거나(ETF: 전일 종가 그대로), 또는
+      - 종가가 전일(KRX) 종가와 다르다(주식: NXT 프리마켓 가격).
+    정상 행인데 걸리는 경우도 있다: NXT 거래 종목은 네이버 등락률 기준가가 전일 KRX 종가가
+    아니라 NXT 시간외 마감가라서(2026-12-15 005930: 175,500원, KRX 종가는 175,200원),
+    그 가격에 정확히 머문 순간의 정상 행도 같은 모양이 된다. 배당락일에 기준가로 거래 중인
+    행도 마찬가지다. 그래도 그 회차 저장을 건너뛸 뿐이고(DB에 있던 정상 행은 지우지 않음)
+    다음 수집에서 다시 받는다.
+    """
+    if row.get("change_pct") not in (0, 0.0):
+        return False
+    if not row.get("volume"):
+        return True
+    return prev_close is not None and row.get("close_price") != prev_close
+
+
+def collect_prices(ticker: str, pages: int = PRICE_PAGES, days: int | None = None,
+                   now: datetime | None = None) -> int:
     # days가 지정되면 그만큼(최소 1페이지) 수집. 원본(collect-all의 days)과 동일 동작.
     if days is not None:
         pages = max(1, math.ceil(days / _PRICE_PAGE_SIZE))
     rows = naver_client.fetch_daily_prices(ticker, pages=pages)
+    now = (now or datetime.now(timeutil.KST)).astimezone(timeutil.KST)
+    today = now.date().isoformat()
+    # 장 시작 전에 생긴 오늘 행(프리마켓 가격)은 저장하지 않는다(_premarket_today 참고).
+    premarket = _premarket_today(now) is not None
+    skip_date = today if premarket else None
+    if not premarket:
+        # 장중이어도 체결이 아직 반영되지 않은 장전 모양 오늘 행은 저장하지 않는다 —
+        # 앞선 수집에서 받은 정상 행을 캐시된 장전 행이 덮어쓰지 않게 한다.
+        today_row = next((r for r in rows if str(r.get("date") or "")[:10] == today), None)
+        prev_close = next((r.get("close_price") for r in rows
+                           if str(r.get("date") or "")[:10] < today and r.get("close_price")), None)
+        if today_row and _is_preopen_shaped(today_row, prev_close):
+            logger.info("[collect_prices] %s 오늘 행이 아직 장전 값이라 저장하지 않음", ticker)
+            skip_date = today
+            # DB에 이미 있는 오늘 행도 장전 모양이면(이전 코드·앞선 수집이 저장) 지운다.
+            # 정상 행이면 그대로 둔다 — 캐시된 장전 응답이 정상 행을 지우지 않게.
+            with get_connection() as conn:
+                stored = conn.execute(
+                    "SELECT close_price, volume, change_pct FROM prices "
+                    "WHERE ticker = ? AND date = ?", (ticker, today)).fetchone()
+                if stored and _is_preopen_shaped(dict(stored), prev_close):
+                    conn.execute("DELETE FROM prices WHERE ticker = ? AND date = ?",
+                                 (ticker, today))
     params = [
         (
             ticker, r["date"], r["open_price"], r["high_price"],
             r["low_price"], r["close_price"], r["volume"], r["change_pct"],
         )
         for r in rows
-        if r.get("date")
+        if r.get("date") and str(r["date"])[:10] != skip_date
     ]
+    if premarket and rows:
+        # 이 수정 전 코드(설치된 데스크톱 앱 등)가 이미 저장한 오늘 프리마켓 행은 정상 행을
+        # 받을 때까지 남아 실시간 기준가를 흔든다. 장 시작 전에는 오늘 행이 정상적으로
+        # 존재할 수 없으므로 함께 지운다(응답을 받은 경우에만 — 네이버 실패 시엔 건드리지 않음).
+        # 장중에 장전 모양 행을 건너뛸 때는 지우지 않는다 — 앞서 받은 정상 행을 지켜야 한다.
+        with get_connection() as conn:
+            conn.execute("DELETE FROM prices WHERE ticker = ? AND date = ?", (ticker, today))
     if not params:
         return 0
     with get_connection() as conn:
