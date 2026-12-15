@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { server } from '../test/mocks/server'
 import { http, HttpResponse } from 'msw'
-import { etfApi, newsApi, dataApi, healthApi } from './api'
+import { etfApi, newsApi, dataApi, healthApi, realtimeWsBase } from './api'
 
 describe('API Services', () => {
 
@@ -221,5 +221,22 @@ describe('API Services', () => {
         expect(error.message).toContain('서버와 연결할 수 없습니다')
       }
     })
+  })
+})
+
+describe('realtimeWsBase', () => {
+  it('데스크톱 빌드처럼 백엔드 주소가 주어지면 그 주소로 직접 연결한다', () => {
+    expect(realtimeWsBase('http://localhost:18100/', { protocol: 'http:', host: 'x' }))
+      .toBe('ws://localhost:18100/ws/realtime')
+  })
+
+  it('개발 서버는 페이지와 같은 출처로 연결한다 — 맥 로컬', () => {
+    expect(realtimeWsBase(undefined, { protocol: 'http:', host: 'localhost:5173' }))
+      .toBe('ws://localhost:5173/ws/realtime')
+  })
+
+  it('HTTPS(Tailscale serve)로 열면 wss로 연결한다 — 모바일', () => {
+    expect(realtimeWsBase('', { protocol: 'https:', host: 'mac.tail1234.ts.net' }))
+      .toBe('wss://mac.tail1234.ts.net/ws/realtime')
   })
 })

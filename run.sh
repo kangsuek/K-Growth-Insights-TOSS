@@ -125,6 +125,16 @@ echo ""
 echo "✔ 실행 완료"
 echo "  - 백엔드:    http://localhost:$BACKEND_PORT   (로그: logs/backend/backend.log)"
 echo "  - 프론트엔드: http://localhost:$FRONTEND_PORT   (로그: logs/frontend/frontend.log)"
+# Tailscale serve가 프론트엔드 포트를 중계 중이면 모바일 접속 주소도 알려 준다
+# (설정: tailscale serve --bg 5173 / 끄기: tailscale serve reset). 설정 자체는 건드리지 않는다.
+if command -v tailscale >/dev/null 2>&1; then
+  ts_url=$(tailscale serve status 2>/dev/null | awk -v port="$FRONTEND_PORT" '
+    /^https?:\/\// { url = $1 }
+    $0 ~ ("proxy http://(127\\.0\\.0\\.1|localhost):" port "$") && url { print url; exit }')
+  if [ -n "$ts_url" ]; then
+    echo "  - 모바일:    $ts_url   (Tailscale, tailnet 기기에서만 접속)"
+  fi
+fi
 echo ""
 echo "로그 실시간 보기: tail -f logs/backend/backend.log"
 echo "종료하려면:       ./stop.sh"

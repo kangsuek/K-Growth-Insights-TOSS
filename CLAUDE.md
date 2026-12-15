@@ -68,6 +68,13 @@ cd frontend && npm run dev                            # Vite 개발 서버(:5173
 
 백엔드+프론트엔드를 한 번에 띄우려면 루트의 `./run.sh`(종료는 `./stop.sh`)를 쓴다.
 
+모바일(휴대폰)에서도 쓰려면 Tailscale로 중계한다: `tailscale serve --bg 5173`(한 번만, 재부팅 후에도 유지,
+끄기 `tailscale serve reset`). 그러면 tailnet 기기에서만 `https://<맥 이름>.<tailnet>.ts.net`으로 열리고,
+맥 로컬 `http://localhost:5173`과 동시에 쓸 수 있다(run.sh가 두 주소를 함께 출력). 서버는 127.0.0.1에만 바인딩한 채
+두고, 실시간 WebSocket은 페이지와 같은 출처의 `/ws`를 Vite가 백엔드로 프록시한다(`services/api.js` `realtimeWsBase`,
+`vite.config.js` `allowedHosts: ['.ts.net']`). API_KEY가 없으면 tailnet 안의 기기는 인증 없이 접근하므로
+tailnet에 다른 사람을 초대할 때는 API_KEY를 설정할 것.
+
 ## 아키텍처 (현재)
 
 ```

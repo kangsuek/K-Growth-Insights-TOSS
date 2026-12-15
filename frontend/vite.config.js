@@ -14,11 +14,20 @@ export default defineConfig(({ mode }) => ({
   },
   server: {
     port: Number(process.env.VITE_PORT) || 5173,
+    // Tailscale serve(https://<기기>.<tailnet>.ts.net)로 들어오는 모바일 접속 허용.
+    // localhost·127.0.0.1은 Vite가 기본 허용한다.
+    allowedHosts: ['.ts.net'],
     proxy: {
       '/api': {
         target: process.env.VITE_API_TARGET || 'http://localhost:8000',
         changeOrigin: true,
         secure: false,
+        ws: true,
+      },
+      // 실시간 시세 WebSocket — 페이지와 같은 출처로 받아 백엔드로 넘긴다(services/api.js realtimeWsBase).
+      '/ws': {
+        target: process.env.VITE_API_TARGET || 'http://localhost:8000',
+        changeOrigin: true,
         ws: true,
       },
     },

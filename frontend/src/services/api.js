@@ -15,10 +15,17 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api'
 // 설치마다 자동 생성되는 키라 빌드에 고정해 구울 수 없다).
 const API_KEY = (typeof window !== 'undefined' && window.__API_KEY__) || import.meta.env.VITE_API_KEY
 
-// 실시간 시세 WebSocket URL. /ws/realtime은 /api 프록시 대상이 아니라 백엔드 자체 경로라
-// vite.config.js의 VITE_API_TARGET(기본 http://localhost:8000)을 그대로 써서 백엔드에 직접 연결한다.
-const REALTIME_BASE_URL = import.meta.env.VITE_API_TARGET || 'http://localhost:8000'
-const REALTIME_WS_BASE = REALTIME_BASE_URL.replace(/^http/, 'ws').replace(/\/$/, '') + '/ws/realtime'
+// 실시간 시세 WebSocket URL.
+// - 데스크톱 앱(dmg)은 빌드 시 VITE_API_TARGET(내장 백엔드 주소)을 구워 넣으므로 그 주소로 직접 연결한다.
+// - 개발 서버는 페이지와 같은 출처로 연결하고 Vite 프록시('/ws', vite.config.js)가 백엔드로 넘긴다.
+//   그래야 맥 로컬(http://localhost:5173)과 Tailscale 모바일(https://…ts.net) 양쪽에서 붙는다 —
+//   localhost:8000 고정이면 휴대폰에선 휴대폰 자신을 가리키고, HTTPS 페이지에선 ws://가 막힌다.
+export function realtimeWsBase(apiTarget = import.meta.env.VITE_API_TARGET, loc = globalThis.location) {
+  if (apiTarget) return apiTarget.replace(/^http/, 'ws').replace(/\/$/, '') + '/ws/realtime'
+  const scheme = loc?.protocol === 'https:' ? 'wss' : 'ws'
+  return `${scheme}://${loc?.host || 'localhost:8000'}/ws/realtime`
+}
+const REALTIME_WS_BASE = realtimeWsBase()
 
 // 기본 Axios 인스턴스 생성 (기본 타임아웃 사용)
 const api = axios.create({
