@@ -1,8 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { settingsApi } from '../../services/api'
 import { useToast } from '../../contexts/ToastContext'
 import { formatPrice, formatNumber, getPriceChangeColor } from '../../utils/format'
+import DateSegmentInput from '../common/DateSegmentInput'
+import { DATE_STATUS } from '../../utils/dateInput'
 
 const TYPE_LABELS = { BUY: '매수', SELL: '매도' }
 
@@ -12,6 +14,11 @@ const EMPTY_DRAFT = {
   price: '',
   quantity: '',
   note: '',
+}
+
+/** 날짜를 입력하다 만(덜 입력)·없는 날짜인지. 아예 빈 칸은 '모두 입력' 안내가 맡는다. */
+function hasDateProblem(status) {
+  return status === DATE_STATUS.INCOMPLETE || status === DATE_STATUS.INVALID
 }
 
 function toNumberOrNull(value) {
@@ -34,6 +41,11 @@ export default function TransactionManagementModal({ stock, onClose }) {
   const [editingId, setEditingId] = useState(null)
   const [editDraft, setEditDraft] = useState(null)
   const [formError, setFormError] = useState(null)
+  // 날짜 칸 상태(DateSegmentInput이 알려 줌) — 덜 입력·없는 날짜를 '모두 입력' 안내와 구분한다.
+  const [draftDateStatus, setDraftDateStatus] = useState(null)
+  const [editDateStatus, setEditDateStatus] = useState(null)
+  const draftDateRef = useRef(null)
+  const editDateRef = useRef(null)
 
   const { data: transactions = [], isLoading } = useQuery({
     queryKey: ['stock-transactions', stock.ticker],
@@ -86,6 +98,13 @@ export default function TransactionManagementModal({ stock, onClose }) {
   const handleCreate = (e) => {
     e.preventDefault()
     setFormError(null)
+    // 날짜를 입력했는데 덜 입력됐거나 없는 날짜면 추가하지 않는다. 이유는 날짜 칸 아래 문구
+    // 한 곳에서만 보여 주고(폼 아래에 같은 내용을 되풀이하지 않음), 포커스를 날짜 칸으로 옮겨
+    // 화면 낭독기가 그 문구를 읽게 한다.
+    if (hasDateProblem(draftDateStatus)) {
+      draftDateRef.current?.revealProblem()
+      return
+    }
     if (!draft.transaction_date || !draft.price || !draft.quantity) {
       setFormError('날짜·가격·수량을 모두 입력하세요.')
       return
@@ -113,6 +132,11 @@ export default function TransactionManagementModal({ stock, onClose }) {
   const handleEditSave = (id) => {
     const price = toNumberOrNull(editDraft.price)
     const quantity = toNumberOrNull(editDraft.quantity)
+    // 수정 줄도 같은 이유로 토스트를 따로 띄우지 않고 날짜 칸 아래 문구로만 알린다.
+    if (hasDateProblem(editDateStatus)) {
+      editDateRef.current?.revealProblem()
+      return
+    }
     if (!editDraft.transaction_date || price === null || price <= 0 || quantity === null || quantity <= 0) {
       toast.error('날짜·가격·수량을 올바르게 입력하세요.', 3000)
       return
@@ -176,8 +200,17 @@ export default function TransactionManagementModal({ stock, onClose }) {
           </div>
 
           {/* 거래 추가 폼 */}
-          <form onSubmit={handleCreate} className="border border-gray-200 dark:border-gray-700 rounded-lg p-3 sm:p-4">
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-3 items-end">
+          {/* 폼 안의 입력이 하나라도 바뀌면(날짜 칸·유형·가격·수량·메모·달력 선택) 폼 아래 안내
+              ('모두 입력'·서버 오류)를 지운다 — 고친 뒤에도 다음 '추가'까지 남아 있지 않도록.
+              날짜 문제 자체는 날짜 칸 아래 문구가 맡는다. */}
+          <form
+            onSubmit={handleCreate}
+            onChange={() => setFormError(null)}
+            className="border border-gray-200 dark:border-gray-700 rounded-lg p-3 sm:p-4"
+          >
+            {/* 날짜 칸 아래에 안내 문구가 생겨도 다른 칸이 따라 내려가지 않도록 위쪽 기준으로 맞춘다
+                (추가 버튼은 라벨 높이만큼 빈 줄을 둬 입력칸과 같은 높이에 둔다). */}
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-3 items-start">
               <div>
                 <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">유형</label>
                 <select
@@ -191,12 +224,15 @@ export default function TransactionManagementModal({ stock, onClose }) {
               </div>
               <div>
                 <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">날짜</label>
-                <input
-                  type="date"
-                  aria-label="날짜"
+                {/* 기본 date 입력은 월 두 자리 입력 후 일 칸으로 자동 이동해 Tab이 일 칸을 건너뛴다 —
+                    연·월·일을 Tab으로 차례로 옮겨 다니는 칸 입력을 쓴다. */}
+                <DateSegmentInput
+                  ref={draftDateRef}
+                  label="날짜"
                   value={draft.transaction_date}
-                  onChange={(e) => setDraft((d) => ({ ...d, transaction_date: e.target.value }))}
-                  className="w-full px-2 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
+                  onChange={(iso) => setDraft((d) => ({ ...d, transaction_date: iso }))}
+                  onStatusChange={setDraftDateStatus}
+                  className="w-full px-2 py-1.5 text-sm"
                 />
               </div>
               <div>
@@ -225,13 +261,17 @@ export default function TransactionManagementModal({ stock, onClose }) {
                   className="w-full px-2 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
                 />
               </div>
-              <button
-                type="submit"
-                disabled={createMutation.isPending}
-                className="w-full px-3 py-1.5 bg-primary-500 text-white rounded-lg hover:bg-primary-600 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors text-sm font-medium"
-              >
-                {createMutation.isPending ? '추가 중...' : '추가'}
-              </button>
+              <div>
+                <span aria-hidden="true" className="block text-xs font-medium mb-1 invisible">&nbsp;</span>
+                {/* 다른 화면과 같은 공용 버튼. btn-sm으로 옆 입력칸(text-sm·py-1.5)과 높이를 맞춘다. */}
+                <button
+                  type="submit"
+                  disabled={createMutation.isPending}
+                  className="btn btn-primary btn-sm w-full"
+                >
+                  {createMutation.isPending ? '추가 중...' : '추가'}
+                </button>
+              </div>
             </div>
             <div className="mt-2">
               <input
@@ -274,12 +314,13 @@ export default function TransactionManagementModal({ stock, onClose }) {
                       return (
                         <tr key={t.id} className="border-b border-gray-100 dark:border-gray-700/50">
                           <td className="py-1.5 pr-3">
-                            <input
-                              type="date"
-                              aria-label="거래 날짜 수정"
+                            <DateSegmentInput
+                              ref={editDateRef}
+                              label="거래 날짜 수정"
                               value={editDraft.transaction_date}
-                              onChange={(e) => setEditDraft((d) => ({ ...d, transaction_date: e.target.value }))}
-                              className="w-full px-1.5 py-1 text-xs border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
+                              onChange={(iso) => setEditDraft((d) => ({ ...d, transaction_date: iso }))}
+                              onStatusChange={setEditDateStatus}
+                              className="w-full px-1.5 py-1 text-xs"
                             />
                           </td>
                           <td className="py-1.5 pr-3">
