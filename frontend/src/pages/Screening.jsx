@@ -305,13 +305,14 @@ export default function Screening() {
       />
 
       {/* 탭 바 + 데이터 수집 버튼 */}
-      <div className="flex items-center justify-between mb-4">
-        <div className="flex gap-1 bg-gray-100 dark:bg-gray-800 rounded-lg p-1">
+      {/* 좁은 화면에서는 버튼 묶음이 다음 줄로 내려간다(flex-wrap) — 탭이 눌려 글자가 세로로 쌓이지 않게 */}
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <div className="flex flex-shrink-0 gap-1 bg-gray-100 dark:bg-gray-800 rounded-lg p-1">
           {TABS.map((tab) => (
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`px-4 py-2 text-sm font-medium rounded-md transition-all ${
+              className={`px-4 py-2 text-sm font-medium rounded-md transition-all whitespace-nowrap ${
                 activeTab === tab.id
                   ? 'bg-white dark:bg-gray-700 text-primary-600 dark:text-primary-400 shadow-sm'
                   : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
@@ -330,7 +331,7 @@ export default function Screening() {
             title={'발굴 대상 종목의 당일 분봉만 받아 금일 추세(\'금일 지속 상승\' 조건)를 갱신합니다.\n'
               + '장중 흐름은 분 단위로 바뀌므로 검색 직전에 눌러 주세요.'}
           >
-            <svg className={`w-4 h-4 mr-1 ${isCollecting && collectMode === 'intraday' ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg className={`w-4 h-4 ${isCollecting && collectMode === 'intraday' ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
             </svg>
             금일 추세 갱신
@@ -341,7 +342,7 @@ export default function Screening() {
             className="btn btn-outline btn-sm"
             title="ETF 가격/수급 데이터를 네이버 금융에서 수집합니다"
           >
-            <svg className={`w-4 h-4 mr-1 ${isCollecting && collectMode === 'full' ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg className={`w-4 h-4 ${isCollecting && collectMode === 'full' ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
             </svg>
             {isCollecting && collectMode === 'full' ? '수집 중...' : '데이터 수집'}
@@ -404,7 +405,7 @@ export default function Screening() {
           <div className="flex gap-2">
             <button
               onClick={() => handleCollectData(false)}
-              className="px-3 py-1.5 text-sm rounded-lg bg-primary-600 text-white hover:bg-primary-700 transition-colors"
+              className="btn btn-primary btn-sm"
             >
               지금 수집
             </button>
@@ -445,7 +446,7 @@ export default function Screening() {
               </button>
               <button
                 onClick={handleConfirmForceCollect}
-                className="flex-1 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-colors text-sm"
+                className="btn btn-primary flex-1 text-sm"
               >
                 다시 수집
               </button>

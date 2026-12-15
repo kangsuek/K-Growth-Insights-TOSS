@@ -31,6 +31,7 @@ describe('Footer', () => {
     renderWithProviders(<Footer />)
 
     expect(screen.getByText('데이터 출처')).toBeInTheDocument()
+    expect(screen.getByText(/실시간 시세·지수: 토스증권 Open API/)).toBeInTheDocument()
     expect(screen.getByText(/가격 데이터: Naver Finance/)).toBeInTheDocument()
     expect(screen.getByText(/매매 동향: Naver Finance/)).toBeInTheDocument()
     expect(screen.getByText(/뉴스 데이터: Naver News/)).toBeInTheDocument()
@@ -86,7 +87,9 @@ describe('Footer', () => {
   it('저작권 정보를 표시한다', () => {
     renderWithProviders(<Footer />)
 
-    expect(screen.getByText(/© 2025 K-Growth Insights. All rights reserved./)).toBeInTheDocument()
+    // 연도는 고정값이 아니라 올해로 표시한다(예전엔 2025로 박혀 있었다).
+    const year = new Date().getFullYear()
+    expect(screen.getByText(`© ${year} K-Growth Insights. All rights reserved.`)).toBeInTheDocument()
   })
 
   it('면책 조항을 표시한다', () => {

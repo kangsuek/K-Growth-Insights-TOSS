@@ -31,6 +31,8 @@ export default function AllocationPieChart({ data }) {
             label={renderCustomLabel}
             labelLine={false}
             isAnimationActive={false}
+            // 조각 경계선(흰 선)은 조각이 둘 이상일 때만 — 한 종목뿐이면 반지름 선만 남는다.
+            stroke={data.length > 1 ? '#fff' : 'none'}
           >
             {data.map((_, index) => (
               <Cell

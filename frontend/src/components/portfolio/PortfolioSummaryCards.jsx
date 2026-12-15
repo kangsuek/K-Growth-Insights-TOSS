@@ -5,34 +5,28 @@ import { formatPrice, formatPercent, getPriceChangeColor } from '../../utils/for
  * 포트폴리오 요약 카드
  */
 export default function PortfolioSummaryCards({ summary, investedCount, trackingCount }) {
+  // 네 카드의 배경을 하나로 통일한다(예전엔 첫 카드만 회색, 나머지는 파랑·빨강 배경이라 줄이 어긋나 보였다).
+  // 손익의 방향은 값 글자색(빨강 상승·파랑 하락)으로만 보여 준다.
   const cards = [
     {
       label: '총 투자금액',
       value: formatPrice(summary.totalInvestment),
       color: 'text-gray-900 dark:text-gray-100',
-      bgColor: 'bg-gray-50 dark:bg-gray-700/50',
     },
     {
       label: '총 평가금액',
       value: formatPrice(summary.totalValuation),
       color: 'text-gray-900 dark:text-gray-100',
-      bgColor: 'bg-blue-50 dark:bg-blue-900/20',
     },
     {
       label: '총 손익',
       value: `${summary.totalProfitLoss >= 0 ? '+' : ''}${formatPrice(summary.totalProfitLoss)}`,
       color: getPriceChangeColor(summary.totalProfitLoss),
-      bgColor: summary.totalProfitLoss >= 0
-        ? 'bg-red-50 dark:bg-red-900/20'
-        : 'bg-blue-50 dark:bg-blue-900/20',
     },
     {
       label: '총 수익률',
       value: formatPercent(summary.totalReturnPct),
       color: getPriceChangeColor(summary.totalReturnPct),
-      bgColor: summary.totalReturnPct >= 0
-        ? 'bg-red-50 dark:bg-red-900/20'
-        : 'bg-blue-50 dark:bg-blue-900/20',
     },
   ]
 
@@ -42,7 +36,7 @@ export default function PortfolioSummaryCards({ summary, investedCount, tracking
         {cards.map((card) => (
           <div
             key={card.label}
-            className={`${card.bgColor} rounded-lg p-4 shadow-sm transition-colors`}
+            className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-4 shadow-sm transition-colors"
           >
             <p className="text-sm text-gray-500 dark:text-gray-400 mb-1">{card.label}</p>
             <p className={`text-xl font-bold ${card.color}`}>{card.value}</p>

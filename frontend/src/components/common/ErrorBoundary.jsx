@@ -90,7 +90,7 @@ class ErrorBoundary extends Component {
             <div className="flex gap-3">
               <button
                 onClick={this.handleReset}
-                className="flex-1 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors"
+                className="btn btn-primary flex-1"
               >
                 다시 시도
               </button>

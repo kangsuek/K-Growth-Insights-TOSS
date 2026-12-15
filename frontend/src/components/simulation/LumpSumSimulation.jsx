@@ -86,7 +86,7 @@ export default function LumpSumSimulation() {
             <button
               type="submit"
               disabled={mutation.isPending}
-              className="w-full bg-primary-600 hover:bg-primary-700 disabled:bg-gray-400 text-white font-medium rounded-lg px-4 py-2 text-sm transition-colors"
+              className="btn btn-primary w-full text-sm"
             >
               {mutation.isPending ? '분석 중...' : '시뮬레이션'}
             </button>

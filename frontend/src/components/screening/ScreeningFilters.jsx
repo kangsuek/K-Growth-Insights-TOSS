@@ -264,7 +264,7 @@ export default function ScreeningFilters({ filters, onFilterChange, onReset, las
             <button
               type="button"
               onClick={() => onFilterChange(ALL_RISING_FILTER)}
-              className="btn btn-outline btn-sm text-primary-600 dark:text-primary-400"
+              className="btn btn-neutral btn-sm"
             >
               모두 상승
             </button>
@@ -323,12 +323,14 @@ export default function ScreeningFilters({ filters, onFilterChange, onReset, las
 
         {/* 하단: 초기화 + 갱신 시각 */}
         <div className="flex items-center justify-between">
-          <button type="button" onClick={handleReset} className="btn btn-outline btn-sm text-gray-500">
+          <button type="button" onClick={handleReset} className="btn btn-neutral btn-sm">
             초기화
           </button>
           {formatDataFreshness(priceUpdatedAt, lastUpdated) && (
-            <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-md bg-gray-100 dark:bg-gray-700 text-sm sm:text-base font-semibold text-gray-800 dark:text-gray-100">
-              <span aria-hidden="true">🕒</span>
+            <span className="inline-flex items-center gap-1.5 text-sm text-gray-600 dark:text-gray-400">
+              <svg className="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
               {formatDataFreshness(priceUpdatedAt, lastUpdated)}
             </span>
           )}

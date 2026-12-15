@@ -225,7 +225,7 @@ export default function TickerManagementPanel({ prefillStock }) {
           </div>
           <button
             onClick={handleAddClick}
-            className="w-full sm:w-auto px-4 py-2 bg-primary-500 text-white rounded-lg hover:bg-primary-600 transition-colors flex items-center justify-center gap-2 text-sm sm:text-base"
+            className="btn btn-primary w-full sm:w-auto gap-2 text-sm sm:text-base"
           >
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />

@@ -508,7 +508,7 @@ export default function DataManagementPanel() {
         {/* 데이터 수집 섹션 */}
         <section className="border-t border-gray-200 dark:border-gray-700 pt-6">
           <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100 mb-1">데이터 수집</h3>
-          <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
+          <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
             아래 3가지는 모두 <strong>서버가 네이버 API에서 새 데이터를 얼마나 자주 가져오는지</strong>를 정합니다.
             &lsquo;일반 설정&rsquo;의 자동 새로고침(화면이 이미 수집된 데이터를 다시 불러오는 주기)과는 다른 설정입니다.
           </p>
@@ -523,10 +523,10 @@ export default function DataManagementPanel() {
                     현재 {schedulerSettings.intraday_collect_interval_minutes}분마다
                   </span>
                 ) : (
-                  <span className="text-xs text-gray-400 dark:text-gray-500 font-medium">로딩 중...</span>
+                  <span className="text-xs text-gray-500 dark:text-gray-400 font-medium">로딩 중...</span>
                 )}
               </div>
-              <p className="text-xs text-blue-700 dark:text-blue-300 mb-3">
+              <p className="text-sm text-blue-700 dark:text-blue-300 mb-3">
                 장중(평일 09:00~15:40)에 <strong>추적 종목</strong>의 분봉을 네이버 API에서 이 주기로 자동 재수집합니다. 짧을수록 화면이 더 자주 갱신되지만 네이버 API 호출이 늘어납니다.
               </p>
               <select
@@ -551,10 +551,10 @@ export default function DataManagementPanel() {
                     현재 {schedulerSettings.collect_interval_minutes}분마다
                   </span>
                 ) : (
-                  <span className="text-xs text-gray-400 dark:text-gray-500 font-medium">로딩 중...</span>
+                  <span className="text-xs text-gray-500 dark:text-gray-400 font-medium">로딩 중...</span>
                 )}
               </div>
-              <p className="text-xs text-blue-700 dark:text-blue-300 mb-3">
+              <p className="text-sm text-blue-700 dark:text-blue-300 mb-3">
                 장중(평일 09:00~15:40)에 <strong>추적 종목</strong>의 일별 시세·매매동향·펀더멘털을 네이버 API에서 이 주기로 자동 재수집합니다. 짧을수록 화면이 더 자주 갱신되지만 네이버 API 호출이 늘어납니다.
               </p>
               <select
@@ -585,10 +585,10 @@ export default function DataManagementPanel() {
                     현재 {schedulerSettings.scanner_collect_ttl_hours}시간마다
                   </span>
                 ) : (
-                  <span className="text-xs text-gray-400 dark:text-gray-500 font-medium">로딩 중...</span>
+                  <span className="text-xs text-gray-500 dark:text-gray-400 font-medium">로딩 중...</span>
                 )}
               </div>
-              <p className="text-xs text-blue-700 dark:text-blue-300 mb-3">
+              <p className="text-sm text-blue-700 dark:text-blue-300 mb-3">
                 위 두 항목과 달리 <strong>종목 발굴(스캐너) 화면의 전체 유니버스</strong>(추적 종목이 아닌 코스피/코스닥 전체) 지표를 대상으로 합니다. 자동 스케줄러 대상이 아니라, 마지막 수집 후 이 시간이 지나면 종목 발굴 화면에서 수집을 권하는 안내가 표시됩니다(수집은 버튼을 눌러야 시작됩니다).
               </p>
               <select
@@ -613,20 +613,20 @@ export default function DataManagementPanel() {
                     현재 {typeof stats.stock_catalog === 'number' ? stats.stock_catalog.toLocaleString('ko-KR') : stats.stock_catalog}개
                   </span>
                 ) : statsLoading ? (
-                  <span className="text-xs text-gray-400 dark:text-gray-500 font-medium">로딩 중...</span>
+                  <span className="text-xs text-gray-500 dark:text-gray-400 font-medium">로딩 중...</span>
                 ) : (
                   <span className="text-xs text-gray-500 dark:text-gray-400 font-medium">
                     수집 필요
                   </span>
                 )}
               </div>
-              <p className="text-xs text-blue-700 dark:text-blue-300 mb-3">
+              <p className="text-sm text-blue-700 dark:text-blue-300 mb-3">
                 네이버 금융에서 전체 종목 목록을 수집합니다. 새 종목 추가 시 자동완성 기능을 사용하려면 먼저 이 작업을 수행해야 합니다.
               </p>
               <button
                 onClick={handleCollectTickerCatalog}
                 disabled={collectTickerCatalogMutation.isPending}
-                className="w-full sm:w-auto px-6 py-3 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 text-sm sm:text-base font-medium"
+                className="btn btn-primary w-full sm:w-auto gap-2 text-sm sm:text-base"
               >
                 {collectTickerCatalogMutation.isPending ? (
                   <>
@@ -679,10 +679,10 @@ export default function DataManagementPanel() {
                     현재 {formatNumber(stats.prices)}건
                   </span>
                 ) : statsLoading ? (
-                  <span className="text-xs text-gray-400 dark:text-gray-500 font-medium">로딩 중...</span>
+                  <span className="text-xs text-gray-500 dark:text-gray-400 font-medium">로딩 중...</span>
                 ) : null}
               </div>
-              <p className="text-xs text-blue-700 dark:text-blue-300 mb-3">
+              <p className="text-sm text-blue-700 dark:text-blue-300 mb-3">
                 모든 종목의 가격, 매매 동향, 뉴스 데이터를 수집합니다.
               </p>
 
@@ -711,7 +711,7 @@ export default function DataManagementPanel() {
               <button
                 onClick={handleCollectAll}
                 disabled={collectMutation.isPending}
-                className="w-full sm:w-auto px-6 py-3 bg-primary-500 text-white rounded-lg hover:bg-primary-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 text-sm sm:text-base font-medium"
+                className="btn btn-primary w-full sm:w-auto gap-2 text-sm sm:text-base"
               >
                 {collectMutation.isPending ? (
                   <>
@@ -922,7 +922,7 @@ export default function DataManagementPanel() {
               <button
                 onClick={handleConfirmCollectTickerCatalog}
                 disabled={collectTickerCatalogMutation.isPending}
-                className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                className="btn btn-primary flex-1 gap-2"
               >
                 {collectTickerCatalogMutation.isPending ? (
                   <>
@@ -996,7 +996,7 @@ export default function DataManagementPanel() {
               <button
                 onClick={handleConfirmCollectAll}
                 disabled={collectMutation.isPending}
-                className="flex-1 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-colors font-medium disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                className="btn btn-primary flex-1 gap-2"
               >
                 {collectMutation.isPending ? (
                   <>

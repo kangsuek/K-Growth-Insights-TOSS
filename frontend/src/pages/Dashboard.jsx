@@ -373,7 +373,7 @@ export default function Dashboard() {
   if (isLoading) {
     return (
       <div className="animate-fadeIn">
-        <PageHeader title="Insights Dashboard" subtitle="한국 고성장 섹터 종합 분석" />
+        <PageHeader title="대시보드" subtitle="한국 고성장 섹터 종합 분석" />
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
           {[...Array(6)].map((_, index) => (
             <ETFCardSkeleton key={index} />
@@ -387,7 +387,7 @@ export default function Dashboard() {
   if (error) {
     return (
       <div className="animate-fadeIn">
-        <PageHeader title="Insights Dashboard" subtitle="한국 고성장 섹터 종합 분석" />
+        <PageHeader title="대시보드" subtitle="한국 고성장 섹터 종합 분석" />
         <div className="bg-red-50 border border-red-200 rounded-lg p-8 text-center max-w-2xl mx-auto">
           <svg
             className="w-16 h-16 mx-auto mb-4 text-red-500"
@@ -422,7 +422,7 @@ export default function Dashboard() {
   if (!etfs || etfs.length === 0) {
     return (
       <div className="animate-fadeIn">
-        <PageHeader title="Insights Dashboard" subtitle="한국 고성장 섹터 종합 분석" />
+        <PageHeader title="대시보드" subtitle="한국 고성장 섹터 종합 분석" />
         <div className="bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-8 text-center max-w-2xl mx-auto transition-colors">
           <svg
             className="w-16 h-16 mx-auto mb-4 text-gray-400 dark:text-gray-500"
@@ -450,7 +450,7 @@ export default function Dashboard() {
     <div className="animate-fadeIn">
       {/* 헤더 */}
       <PageHeader
-        title="Insights Dashboard"
+        title="대시보드"
         subtitle={
           <span>
             총 <span className="font-semibold text-primary">{etfs.length}</span>개 종목
@@ -520,7 +520,7 @@ export default function Dashboard() {
             <svg className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
             </svg>
-            <span className="hidden sm:inline ml-1">{isRefreshing ? '수집 중...' : '새로고침'}</span>
+            <span className="hidden sm:inline">{isRefreshing ? '수집 중...' : '새로고침'}</span>
           </button>
         </div>
       </div>

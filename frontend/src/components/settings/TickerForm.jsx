@@ -316,7 +316,7 @@ export default function TickerForm({ mode, initialData, prefillData, onSubmit, o
                   type="button"
                   onClick={handleAutoFill}
                   disabled={!formData.ticker || validateMutation.isPending || isSubmitting}
-                  className="w-full sm:w-auto px-3 sm:px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors whitespace-nowrap flex items-center justify-center gap-2 text-sm sm:text-base"
+                  className="btn btn-primary w-full sm:w-auto px-3 sm:px-4 gap-2 text-sm sm:text-base"
                 >
                   {validateMutation.isPending ? (
                     <>
@@ -479,7 +479,7 @@ export default function TickerForm({ mode, initialData, prefillData, onSubmit, o
             <button
               type="submit"
               disabled={isSubmitting}
-              className="flex-1 px-4 py-2 bg-primary-500 text-white rounded-lg hover:bg-primary-600 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-2"
+              className="btn btn-primary flex-1 gap-2"
             >
               {isSubmitting ? (
                 <>

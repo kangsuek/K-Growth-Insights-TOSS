@@ -59,9 +59,7 @@ function DesktopNotificationToggle() {
   return (
     <button
       onClick={handleClick}
-      className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${enabled
-        ? 'bg-primary-600 text-white hover:bg-primary-700'
-        : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600'}`}
+      className={`btn btn-sm ${enabled ? 'btn-primary' : 'btn-neutral'}`}
       aria-pressed={enabled}
     >
       {enabled ? '데스크톱 알림 켜짐' : '데스크톱 알림 켜기'}
@@ -202,15 +200,16 @@ export default function Alerts() {
                 required={isPriceRule}
               />
             </div>
+            {/* 넓은 화면에서는 같은 줄 입력칸(38px)과 높이를 맞추고, 모바일에서는 단독 줄이라 터치용 40px 유지 */}
             <button
               type="submit"
               disabled={createMutation.isPending}
-              className="w-full bg-primary-600 hover:bg-primary-700 disabled:bg-gray-400 text-white font-medium rounded-lg px-4 py-2 text-sm transition-colors"
+              className="btn btn-primary w-full text-sm sm:min-h-0 sm:h-[2.375rem]"
             >
               {createMutation.isPending ? '추가 중...' : '규칙 추가'}
             </button>
           </div>
-          <p className="mt-3 text-xs text-gray-400 dark:text-gray-500">
+          <p className="mt-3 text-sm text-gray-500 dark:text-gray-400">
             목표가 알림은 토스 실시간 체결(수 초 이내, 연결이 끊기면 분봉 1분 주기로 대체) 기준,
             RSI/MACD 신호는 일별 시세(10분 주기) 기준으로 판정합니다.
           </p>

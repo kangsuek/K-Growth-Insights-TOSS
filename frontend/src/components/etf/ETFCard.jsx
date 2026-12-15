@@ -248,10 +248,11 @@ const ETFCard = memo(function ETFCard({ etf, summary, liveQuote }) {
   return (
     <Link
       to={`/etf/${etf.ticker}`}
-      className="block group focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 rounded-lg"
+      className="block h-full group focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 rounded-lg"
       aria-label={`${etf.name} 상세 정보 보기`}
     >
-      <article className="card-interactive animate-fadeInUp">
+      {/* h-full: 같은 줄 카드끼리 높이를 맞춘다(종목명이 두 줄인 카드만 길어지던 문제) */}
+      <article className="card-interactive animate-fadeInUp h-full">
         {/* 헤더: 종목명 + 타입 뱃지 */}
         <header className="mb-3">
           <div className="flex items-start justify-between mb-2">

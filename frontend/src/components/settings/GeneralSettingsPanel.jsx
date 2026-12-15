@@ -99,7 +99,7 @@ export default function GeneralSettingsPanel() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                 새로고침 간격
               </label>
-              <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">
+              <p className="text-sm text-gray-500 dark:text-gray-400 mb-2">
                 대시보드 화면이 서버에 이미 저장된 데이터를 선택한 주기마다 다시 불러옵니다.
                 서버가 네이버 API에서 새 데이터를 가져오는 주기는 &lsquo;설정 → 데이터 관리 → 데이터 수집&rsquo;에서 따로 정합니다.
               </p>
@@ -120,7 +120,7 @@ export default function GeneralSettingsPanel() {
                   </button>
                 ))}
               </div>
-              <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">
+              <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">
                 현재 설정: <span className="font-medium text-gray-700 dark:text-gray-300">
                   자동 갱신: {getIntervalLabel(settings.autoRefresh.interval)}마다
                 </span>
@@ -134,7 +134,7 @@ export default function GeneralSettingsPanel() {
           <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100 mb-4">기본 날짜 범위</h3>
           <div>
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-              Detail 페이지에서 기본으로 표시할 날짜 범위
+              종목 상세 페이지에서 기본으로 표시할 날짜 범위
             </label>
             <select
               value={settings.defaultDateRange}
@@ -148,7 +148,7 @@ export default function GeneralSettingsPanel() {
                 </option>
               ))}
             </select>
-            <p className="text-xs text-gray-500 mt-2">
+            <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">
               사용자가 수동으로 날짜 범위를 변경할 수 있습니다
             </p>
           </div>
@@ -179,12 +179,12 @@ export default function GeneralSettingsPanel() {
                 </button>
               ))}
             </div>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">
+            <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">
               현재 설정: <span className="font-medium text-gray-700 dark:text-gray-300">
                 {getCurrentThemeLabel()}
               </span>
               {settings.theme === 'system' && (
-                <span className="ml-2 text-gray-400 dark:text-gray-500">
+                <span className="ml-2 text-gray-500 dark:text-gray-400">
                   (시스템: {window.matchMedia('(prefers-color-scheme: dark)').matches ? '다크' : '라이트'})
                 </span>
               )}
@@ -214,7 +214,7 @@ export default function GeneralSettingsPanel() {
               </button>
               <button
                 onClick={handleConfirmReset}
-                className="flex-1 px-4 py-2 bg-primary-500 text-white rounded-lg hover:bg-primary-600 transition-colors font-medium"
+                className="btn btn-primary flex-1"
               >
                 초기화
               </button>

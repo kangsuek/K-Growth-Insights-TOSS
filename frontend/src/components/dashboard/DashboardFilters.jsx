@@ -104,30 +104,28 @@ export default function DashboardFilters({ sortBy, sortDirection, onSortChange }
           </div>
         </div>
 
-        {/* 설정 순서 모드 안내 */}
+        {/* 정렬 모드 안내 — 매번 보이는 문구라 큰 색 상자 대신 한 줄 보조 문구로 둔다 */}
         {sortBy === 'config' && (
-          <div className="flex items-start gap-2 px-3 py-2 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-md">
-            <svg className="w-5 h-5 text-green-500 dark:text-green-400 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <p className="flex items-start gap-1.5 text-sm text-gray-500 dark:text-gray-400">
+            <svg className="w-4 h-4 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
             </svg>
-            <div className="text-sm text-green-700 dark:text-green-300">
-              <span className="font-medium">종목 관리에서 설정한 순서대로 표시됩니다.</span>
-              <span className="block mt-1 text-xs text-green-600 dark:text-green-400">설정 페이지에서 종목 순서를 변경할 수 있습니다.</span>
-            </div>
-          </div>
+            <span>
+              <span>종목 관리에서 설정한 순서대로 표시됩니다.</span>{' '}
+              <span>설정 페이지에서 종목 순서를 변경할 수 있습니다.</span>
+            </span>
+          </p>
         )}
-
-        {/* 커스텀 정렬 모드 안내 */}
         {sortBy === 'custom' && (
-          <div className="flex items-start gap-2 px-3 py-2 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-md">
-            <svg className="w-5 h-5 text-blue-500 dark:text-blue-400 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <p className="flex items-start gap-1.5 text-sm text-gray-500 dark:text-gray-400">
+            <svg className="w-4 h-4 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
             </svg>
-            <div className="text-sm text-blue-700 dark:text-blue-300">
-              <span className="font-medium">드래그 앤 드롭으로 카드 순서를 변경할 수 있습니다.</span>
-              <span className="block mt-1 text-xs text-blue-600 dark:text-blue-400">카드를 클릭한 채로 원하는 위치로 이동해보세요. 변경된 순서는 자동으로 저장됩니다.</span>
-            </div>
-          </div>
+            <span>
+              <span>드래그 앤 드롭으로 카드 순서를 변경할 수 있습니다.</span>{' '}
+              <span>카드를 클릭한 채로 원하는 위치로 이동해보세요. 변경된 순서는 자동으로 저장됩니다.</span>
+            </span>
+          </p>
         )}
       </div>
     </div>

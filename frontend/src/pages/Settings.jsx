@@ -13,7 +13,7 @@ export default function Settings() {
     <div className="max-w-7xl mx-auto px-2 sm:px-0">
       <PageHeader
         title="설정"
-        description="종목 관리 및 환경 설정"
+        subtitle="종목 관리 및 환경 설정"
       />
 
       {/* 일반 설정 (테마, 자동 갱신, 날짜 범위) */}

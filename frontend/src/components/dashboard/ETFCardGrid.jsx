@@ -43,7 +43,7 @@ const SortableCard = memo(function SortableCard({ etf, summary, liveQuote, onCon
     <div
       ref={setNodeRef}
       style={style}
-      className="relative group"
+      className="relative group h-full"
       onContextMenu={(e) => {
         e.preventDefault()
         onContextMenu?.(e.clientX, e.clientY, etf.ticker, etf.name)

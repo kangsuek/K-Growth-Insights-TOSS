@@ -79,7 +79,7 @@ export default function Portfolio() {
   if (isLoading) {
     return (
       <div className="animate-fadeIn">
-        <PageHeader title="Portfolio" subtitle="포트폴리오 대시보드" />
+        <PageHeader title="포트폴리오" subtitle="보유 종목 평가금액·비중·기여도" />
         <div className="flex items-center justify-center min-h-[50vh]">
           <Spinner />
         </div>
@@ -90,7 +90,7 @@ export default function Portfolio() {
   if (etfsError) {
     return (
       <div className="animate-fadeIn">
-        <PageHeader title="Portfolio" subtitle="포트폴리오 대시보드" />
+        <PageHeader title="포트폴리오" subtitle="보유 종목 평가금액·비중·기여도" />
         <ErrorFallback error={etfsError} />
       </div>
     )
@@ -99,7 +99,7 @@ export default function Portfolio() {
   if (invested.length === 0) {
     return (
       <div className="animate-fadeIn">
-        <PageHeader title="Portfolio" subtitle="포트폴리오 대시보드" />
+        <PageHeader title="포트폴리오" subtitle="보유 종목 평가금액·비중·기여도" />
         <div className="bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-8 text-center max-w-2xl mx-auto transition-colors">
           <svg className="w-16 h-16 mx-auto mb-4 text-gray-400 dark:text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -117,7 +117,7 @@ export default function Portfolio() {
 
   return (
     <div className="animate-fadeIn">
-      <PageHeader title="Portfolio" subtitle="포트폴리오 대시보드" />
+      <PageHeader title="포트폴리오" subtitle="보유 종목 평가금액·비중·기여도" />
 
       {/* 요약 카드 */}
       <PortfolioSummaryCards

@@ -110,8 +110,8 @@ export default function Comparison() {
   return (
     <div className="animate-fadeIn">
       <PageHeader
-        title="ETF Comparison"
-        subtitle="종목간 비교 분석 - 투자 시뮬레이션, 위험·수익, 상관관계, 가격 추이"
+        title="종목 비교"
+        subtitle="종목 간 비교 분석 — 투자 시뮬레이션, 위험·수익, 상관관계, 가격 추이"
       />
 
       {/* 종목 선택 */}
