@@ -318,6 +318,21 @@ export default function ScreeningFilters({ filters, onFilterChange, onReset, las
                 추세 전환 확인 필요
               </span>
             </label>
+            <label
+              className="flex items-center gap-2 cursor-pointer"
+              title={'레버리지·인버스(2X·3X·곱버스)와 롱숏(…숏선물) 상품을 뺍니다.\n'
+                + '주간 수익률 등으로 정렬할 때 배율형 상품이 상위권을 채우지 않게 합니다.'}
+            >
+              <input
+                type="checkbox"
+                checked={!!filters.exclude_leveraged}
+                onChange={(e) => onFilterChange({ exclude_leveraged: e.target.checked ? true : undefined })}
+                className="w-4 h-4 text-primary-500 bg-gray-100 dark:bg-gray-700 border-gray-300 dark:border-gray-600 rounded focus:ring-primary-500"
+              />
+              <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                레버리지·인버스 제외
+              </span>
+            </label>
           </div>
         </div>
 

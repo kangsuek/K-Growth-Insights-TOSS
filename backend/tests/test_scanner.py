@@ -324,6 +324,45 @@ def _search(**params):
     return [i["ticker"] for i in body["items"]]
 
 
+def _seed_named(rows):
+    """(ticker, 이름, 섹터, 주간수익률) 시드 — 레버리지·인버스 제외 필터 검증용."""
+    with get_connection() as conn:
+        for t, name, sector, wr in rows:
+            conn.execute(
+                """INSERT INTO stock_catalog
+                   (ticker, name, type, market, sector, is_active, close_price, weekly_return,
+                    catalog_updated_at)
+                   VALUES (?, ?, 'ETF', 'ETF', ?, 1, 1000, ?, '2026-08-07 07:00:00')""",
+                (t, name, sector, wr),
+            )
+
+
+def test_exclude_leveraged_filters_by_sector_and_name():
+    """섹터가 '레버리지/인버스'이거나 이름에 레버리지·인버스·2X·3X·숏·곱버스가 있으면 뺀다.
+
+    섹터는 이름의 첫 키워드로만 정해져 '…인버스2X'가 '레버리지', 롱숏이 '지수'로 남으므로
+    이름도 함께 봐야 한다. 섹터가 비어 있는 일반 종목은 남아야 한다.
+    """
+    _seed_named([
+        ("PLAIN1", "SOL 우주항공밸류체인", "방산/우주", 11.0),
+        ("PLAIN2", "ACE K휴머노이드로봇산업TOP2+", "AI/로봇", 10.0),
+        ("PLAIN3", "씨에스베어링", None, 9.0),
+        ("SECLEV", "어떤 상품", "레버리지", 30.0),
+        ("SECINV", "다른 상품", "인버스", 29.0),
+        ("INV2X", "PLUS 삼성전자선물단일종목인버스2X", "레버리지", 28.0),
+        ("LONGSHORT", "KODEX 코스닥150롱코스피200숏선물", "지수", 27.0),
+        ("LOWER2X", "Some 2x Tech ETN", "AI/로봇", 26.0),
+        ("LEV", "TIGER 200IT레버리지", None, 25.0),
+        ("TRIPLE", "XX 3X 나스닥", None, 24.0),
+        ("GOP", "곱버스 상품", None, 23.0),
+    ])
+    body = client.get("/api/scanner", params={"type": "ETF", "exclude_leveraged": "true"}).json()
+    assert [i["ticker"] for i in body["items"]] == ["PLAIN1", "PLAIN2", "PLAIN3"]
+    assert body["total"] == 3
+    # 끄면 전부 나온다(기존 동작 유지).
+    assert len(_search()) == 11
+
+
 def test_positive_filters_each_column():
     """등락률·주간·월간·연간 각각의 '+만 보기' 토글."""
     _seed_returns([

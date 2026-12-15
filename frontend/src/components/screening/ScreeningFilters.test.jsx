@@ -91,6 +91,24 @@ describe('상승(+) 토글', () => {
     })
     expect(changes.at(-1)).not.toHaveProperty('foreign_net_positive')
   })
+
+  it("'레버리지·인버스 제외'는 켜면 true, 끄면 undefined로 올린다", async () => {
+    const user = userEvent.setup()
+    const changes = renderFilters()
+
+    await user.click(screen.getByLabelText('레버리지·인버스 제외'))
+    expect(changes.at(-1)).toEqual({ exclude_leveraged: true })
+  })
+
+  it("'레버리지·인버스 제외'가 켜져 있으면 체크 표시되고, 해제하면 지운다", async () => {
+    const user = userEvent.setup()
+    const changes = renderFilters({ exclude_leveraged: true })
+
+    const box = screen.getByLabelText('레버리지·인버스 제외')
+    expect(box).toBeChecked()
+    await user.click(box)
+    expect(changes.at(-1)).toEqual({ exclude_leveraged: undefined })
+  })
 })
 
 describe('종목 검색 엔터', () => {

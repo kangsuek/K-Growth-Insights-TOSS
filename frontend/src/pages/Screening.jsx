@@ -56,6 +56,8 @@ const DEFAULT_FILTERS = {
   signal_alert: undefined,
   // 당일 분봉 기준 꾸준히 오르는 종목(시가 대비 상승·추세선·장중 낙폭·시가 위 체류) — 백엔드 임계값 적용
   intraday_uptrend: undefined,
+  // 레버리지·인버스·롱숏 상품 제외(섹터+이름 기준) — 백엔드 services/scanner.LEVERAGED_* 적용
+  exclude_leveraged: undefined,
   sort_by: 'weekly_return',
   sort_dir: 'desc',
   page: 1,

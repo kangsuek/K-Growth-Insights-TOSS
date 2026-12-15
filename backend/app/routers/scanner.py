@@ -36,6 +36,8 @@ def search_scanner(
     signal_alert: Optional[bool] = Query(None),
     # 당일 분봉 기준 꾸준히 오르는 종목만. 임계값은 services/scanner.INTRADAY_UPTREND.
     intraday_uptrend: Optional[bool] = Query(None),
+    # 레버리지·인버스·롱숏 상품 제외. 기준은 services/scanner.LEVERAGED_* 한 곳에 있다.
+    exclude_leveraged: Optional[bool] = Query(None),
     sort_by: str = Query("weekly_return"),
     sort_dir: str = Query("desc"),
     page: int = Query(1, ge=1),
@@ -55,6 +57,7 @@ def search_scanner(
         "sustained_uptrend": sustained_uptrend,
         "signal_alert": signal_alert,
         "intraday_uptrend": intraday_uptrend,
+        "exclude_leveraged": exclude_leveraged,
         "sort_by": sort_by, "sort_dir": sort_dir, "page": page, "page_size": page_size,
     })
 

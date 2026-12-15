@@ -66,6 +66,12 @@ INTRADAY_UPTREND = {
     "intraday_above_open >= ?": 70,  # 대부분의 시간을 시가 위에서 거래
 }
 
+# '레버리지·인버스 제외' 토글 기준. 카탈로그 섹터는 이름의 첫 키워드 하나로만 정해져
+# ('…인버스2X'는 '레버리지', '…롱코스피200숏선물'은 '지수'), 섹터만으로는 다 걸러지지 않으므로
+# 이름도 함께 본다. 이름은 UPPER()로 비교해 '2x'처럼 소문자로 쓴 것도 잡는다.
+LEVERAGED_SECTORS = ("레버리지", "인버스")
+LEVERAGED_NAME_KEYWORDS = ("레버리지", "인버스", "2X", "3X", "숏", "곱버스")
+
 # '+만 보기' 토글 → 대상 컬럼. 값은 컬럼명이므로 여기 없는 키는 SQL에 닿지 않는다.
 _POSITIVE_FILTERS = {
     # '전거래일 +' — 화면의 '전거래일 등락률' 칸과 같은 값(search()에서 식으로 바꿔 끼운다).
@@ -707,6 +713,13 @@ def search(filters: dict, now: datetime | None = None) -> dict:
             params.append(value)
         # 가장 최근 세션 결과만 — 며칠 전에 갱신하고 멈춘 종목이 '금일'로 섞이지 않게.
         where.append("intraday_date = (SELECT MAX(intraday_date) FROM stock_catalog WHERE is_active=1)")
+    if filters.get("exclude_leveraged"):
+        # 레버리지·인버스·롱숏 상품 제외. sector가 NULL인 종목도 남도록 COALESCE.
+        name_conds = " OR ".join("UPPER(name) LIKE ?" for _ in LEVERAGED_NAME_KEYWORDS)
+        sector_marks = ",".join("?" for _ in LEVERAGED_SECTORS)
+        where.append(f"NOT (COALESCE(sector, '') IN ({sector_marks}) OR {name_conds})")
+        params.extend(LEVERAGED_SECTORS)
+        params.extend(f"%{k.upper()}%" for k in LEVERAGED_NAME_KEYWORDS)
     if filters.get("signal_alert"):
         # 전일 대비 MACD 골든/데드크로스 또는 RSI 과매수·과매도 진입이 있었던 종목만.
         where.append("(macd_cross_signal IS NOT NULL OR rsi_zone_entered IS NOT NULL)")
