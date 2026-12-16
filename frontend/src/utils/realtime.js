@@ -191,3 +191,45 @@ export function isKrxRegularSession(now = new Date()) {
   const minutes = hour * 60 + Number(get('minute'))
   return minutes >= 9 * 60 && minutes <= 15 * 60 + 30
 }
+
+const kstClock = (date) => {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Seoul', weekday: 'short',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+  }).formatToParts(date)
+  const get = (type) => parts.find((p) => p.type === type)?.value
+  const seconds = (Number(get('hour')) % 24) * 3600 + Number(get('minute')) * 60 + Number(get('second'))
+  return { weekday: get('weekday'), seconds }
+}
+
+const REGULAR_START_SEC = 9 * 3600            // 09:00:00
+const REGULAR_END_SEC = 15 * 3600 + 30 * 60 + 59  // 15:30:59 (종가 단일가 체결 포함)
+const NXT_PRE_START_SEC = 8 * 3600             // 08:00:00 NXT 프리마켓 시작
+const NXT_AFTER_END_SEC = 20 * 3600            // 20:00:00 NXT 애프터마켓 종료
+
+/**
+ * 체결 시각(KST)이 속한 구간: 'pre'(09:00 전) | 'regular'(09:00:00~15:30:59) | 'after'.
+ * 백엔드 app/timeutil.py `trade_session`과 같은 경계다(바꿀 때 함께 바꿀 것).
+ * @param {Date} date
+ * @returns {'pre'|'regular'|'after'}
+ */
+export function tradeSession(date) {
+  const { seconds } = kstClock(date)
+  if (seconds < REGULAR_START_SEC) return 'pre'
+  if (seconds <= REGULAR_END_SEC) return 'regular'
+  return 'after'
+}
+
+/**
+ * 지금(KST)이 NXT 정규장 밖 거래 시간대인지: 평일 08:00~09:00이면 'pre', 15:30:59 뒤~20:00 전이면
+ * 'after', 그 밖(정규장·밤 20:00~아침 08:00·주말)은 null. 공휴일은 고려하지 않는다.
+ * @param {Date} [now]
+ * @returns {'pre'|'after'|null}
+ */
+export function nxtExtendedSession(now = new Date()) {
+  const { weekday, seconds } = kstClock(now)
+  if (['Sat', 'Sun'].includes(weekday)) return null
+  if (seconds >= NXT_PRE_START_SEC && seconds < REGULAR_START_SEC) return 'pre'
+  if (seconds > REGULAR_END_SEC && seconds < NXT_AFTER_END_SEC) return 'after'
+  return null
+}

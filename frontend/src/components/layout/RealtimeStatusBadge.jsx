@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { realtimeApi } from '../../services/api'
-import { isKrxRegularSession } from '../../utils/realtime'
+import { isKrxRegularSession, nxtExtendedSession, tradeSession } from '../../utils/realtime'
 
 // 장중에 이 시간 넘게 체결이 없으면 연결은 살아 있어도 시세가 멈춘 것으로 본다.
 const STALE_TRADE_MS = 2 * 60 * 1000
@@ -12,6 +12,9 @@ const TONES = {
   warn: 'bg-amber-500',
   error: 'bg-red-500',
 }
+
+// Date의 KST 날짜(YYYY-MM-DD) — 마지막 체결이 '오늘' 것인지 now 기준으로 비교한다.
+const kstDate = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(d)
 
 const formatTime = (iso) => {
   if (!iso) return '없음'
@@ -42,7 +45,20 @@ export function describeRealtimeStatus(data, now = new Date()) {
       ? { tone: 'error', label: '실시간 끊김', detail: `재연결 중입니다 · ${detail}` }
       : { tone: 'idle', label: '장 외', detail: `정규장(평일 09:00~15:30)이 아닙니다 · ${detail}` }
   }
-  if (!inSession) return { tone: 'idle', label: '장 외', detail: `실시간 연결됨 · ${detail}` }
+  if (!inSession) {
+    // NXT 거래 시간대(평일 08:00~09:00, 15:31~20:00)에 그 구간의 오늘 체결이 있으면 구간을 표시한다.
+    // 마지막 체결 뒤 오래 끊겼을 수도 있어 '수신 중'이라 하지 않고, 체결 시각은 detail에 함께 적는다.
+    // 체결이 없는 밤 20:00~아침 08:00·주말이나, 아직 NXT 체결이 없으면 '장 외' 그대로다.
+    const nxt = nxtExtendedSession(now)
+    if (nxt && lastTrade && !Number.isNaN(lastTrade.getTime())
+        && kstDate(lastTrade) === kstDate(now)
+        && tradeSession(lastTrade) === nxt) {
+      return nxt === 'pre'
+        ? { tone: 'idle', label: '개장 전(NXT)', detail: `오늘 NXT 프리마켓 체결 있음 · 정규장(평일 09:00~15:30) 전입니다 · ${detail}` }
+        : { tone: 'idle', label: '애프터(NXT)', detail: `오늘 NXT 애프터마켓 체결 있음 · 정규장(평일 09:00~15:30)이 끝났습니다 · ${detail}` }
+    }
+    return { tone: 'idle', label: '장 외', detail: `실시간 연결됨 · ${detail}` }
+  }
   if (!lastTrade || now - lastTrade > STALE_TRADE_MS) {
     return { tone: 'warn', label: '체결 지연', detail: `연결은 됐지만 최근 2분간 체결이 없습니다 · ${detail}` }
   }
