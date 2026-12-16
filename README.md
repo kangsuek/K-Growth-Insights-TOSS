@@ -245,6 +245,6 @@ frontend/            React + Vite 프론트엔드
 desktop/             Electron 데스크톱 앱 셸(macOS dmg 패키징)
 build-dmg.sh         데스크톱 앱 빌드 스크립트
 run.sh / stop.sh     개발 서버 기동/종료 스크립트
-sync-desktop-db.sh   설치된 데스크톱 앱 DB를 개발 환경 DB로 복사
+sync-desktop-db.sh   데스크톱 앱 DB ↔ 개발 환경 DB 동기화(기본: 앱 → 개발, --to-app: 개발 → 앱)
 docs/screenshots/    이 README에 쓰인 스크린샷
 ```

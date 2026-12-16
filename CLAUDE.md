@@ -69,6 +69,7 @@ cd frontend && npm install                           # 프론트 의존성 설�
 cd frontend && npm run dev                            # Vite 개발 서버(:5173)
 
 ./sync-desktop-db.sh                                 # 설치된 데스크톱 앱 DB → 개발 환경 DB로 동기화
+./sync-desktop-db.sh --to-app                        # 개발 환경 DB → 데스크톱 앱 DB (앱 종료 후)
 ```
 
 백엔드+프론트엔드를 한 번에 띄우려면 루트의 `./run.sh`(종료는 `./stop.sh`)를 쓴다.
