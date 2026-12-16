@@ -980,9 +980,12 @@ export default function ETFDetail() {
 
       {/* 5. 오늘의 실시간 체결 (분봉 차트) */}
       <div className="card mb-4">
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2">
-            <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
+        {/* 머리줄: 넓은 화면(md 이상)은 왼쪽 묶음·오른쪽 묶음 한 줄. 휴대폰처럼 좁으면 제목만 첫 줄에 두고
+            나머지(확대·날짜·네이버·새로고침)는 아랫줄로 내린다 — 두 묶음을 contents로 풀어 바깥 flex-wrap에
+            참여시킨다. 폴백 배지 등으로 넓은 화면에서도 모자라면 글자를 접지 않고 줄을 바꾼다(flex-wrap 유지). */}
+        <div className="flex flex-wrap items-center gap-2 mb-4 md:justify-between">
+          <div className="contents md:flex md:flex-wrap md:items-center md:gap-2">
+            <h3 className="basis-full md:basis-auto whitespace-nowrap text-lg font-semibold text-gray-900 dark:text-gray-100">
               오늘의 가격 흐름
             </h3>
             {/* 한 화면 보기 토글: 켜면 전체 세션을 화면 폭에 맞춰(스크롤 없이) 표시 */}
@@ -1008,12 +1011,12 @@ export default function ETFDetail() {
               </svg>
             </button>
             {intradayData?.date && (
-              <span className="text-sm text-gray-500 dark:text-gray-400">
+              <span className="whitespace-nowrap text-sm text-gray-500 dark:text-gray-400">
                 {intradayData.date}
               </span>
             )}
             {isIntradayFallbackDay && (
-              <span className="text-xs px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400">
+              <span className="whitespace-nowrap text-xs px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400">
                 오늘 거래 없음 · 최근 거래일 표시
               </span>
             )}
@@ -1029,32 +1032,36 @@ export default function ETFDetail() {
                   'width=1300,height=800,noopener,noreferrer'
                 )
               }}
-              className="btn btn-outline btn-sm"
+              className="btn btn-outline btn-sm whitespace-nowrap"
             >
-              네이버 증권에서 보기
+              네이버 증권
             </a>
             {intradayCollecting && (
-              <span className="text-xs text-blue-500 animate-pulse">
+              <span className="whitespace-nowrap text-xs text-blue-500 animate-pulse">
                 {intradayData?.background_collect_started ? '수집 중...' : '갱신 중...'}
               </span>
             )}
           </div>
-          <div className="flex items-center gap-2">
-            {intradayData?.first_time && intradayData?.last_time && (
-              <span className="text-xs text-gray-400 dark:text-gray-500">
-                {intradayData.first_time} ~ {intradayData.last_time}
-              </span>
-            )}
+          {/* 좁은 화면: 이 묶음도 contents로 풀어 새로고침은 '네이버 증권' 바로 옆에 두고,
+              시각 범위는 맨 아랫줄 맨 앞(order-last + basis-full)으로 보낸다. 넓은 화면은 오른쪽 끝 한 묶음
+              (md:order-first로 시각이 새로고침 앞). DOM은 새로고침→시각 순이라 낭독 순서가 화면과 같다. */}
+          <div className="contents md:flex md:ml-auto md:items-center md:gap-2">
             <button
               onClick={handleIntradayRefresh}
               className="btn btn-outline btn-sm"
               disabled={intradayCollecting}
               title="새로고침"
+              aria-label="새로고침"
             >
               <svg className={`w-4 h-4 ${intradayCollecting ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
               </svg>
             </button>
+            {intradayData?.first_time && intradayData?.last_time && (
+              <span className="order-last basis-full md:order-first md:basis-auto whitespace-nowrap text-xs text-gray-400 dark:text-gray-500">
+                {intradayData.first_time} ~ {intradayData.last_time}
+              </span>
+            )}
           </div>
         </div>
 
