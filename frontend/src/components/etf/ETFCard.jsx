@@ -5,7 +5,8 @@ import PropTypes from 'prop-types'
 import { etfApi, newsApi } from '../../services/api'
 import { COLORS } from '../../constants'
 import { formatPrice, formatVolume, formatPercent, getPriceChangeColor } from '../../utils/format'
-import { isLiveToday, mergeLiveDailyCandle, liveWeeklyReturn } from '../../utils/realtime'
+import { isLiveToday, mergeLiveDailyCandle, liveWeeklyReturn, todayKst } from '../../utils/realtime'
+import SessionBadge from '../common/SessionBadge'
 
 // 매매 동향 포맷팅 - 네이버 매매동향 값은 순매수 '주식 수'라 주 단위로 표기한다(금액 아님).
 const formatTradingValue = (value) => {
@@ -86,6 +87,13 @@ const ETFCard = memo(function ETFCard({ etf, summary, liveQuote }) {
   // 토스 실시간 시세가 있으면 현재가·등락률·시가/고가/저가를 그것으로 교체한다(1초 주기 갱신).
   // 오늘(KST) 체결된 시세만 실시간으로 쓴다(날짜가 바뀐 뒤 남은 지난 시세는 섞지 않음).
   const hasLiveQuote = isLiveToday(liveQuote)
+  // 시가/고가/저가: 실시간 정규장 값 우선. 오늘 체결은 있는데 정규장 값이 아직 없고(개장 전 NXT 체결)
+  // DB 최신 행도 오늘이 아니면 어제 값을 오늘 값처럼 보이지 않게 비운다(formatPrice → '-').
+  const liveOhl = (key, rowKey) => {
+    if (hasLiveQuote && liveQuote[key] != null) return liveQuote[key]
+    if (hasLiveQuote && latestPrice?.date !== todayKst()) return null
+    return latestPrice?.[rowKey]
+  }
   const effectivePrice = hasLiveQuote ? liveQuote.last : latestPrice?.close_price
   const liveDailyChangePct = hasLiveQuote && liveQuote.prev_close
     ? ((liveQuote.last - liveQuote.prev_close) / liveQuote.prev_close) * 100
@@ -285,6 +293,7 @@ const ETFCard = memo(function ETFCard({ etf, summary, liveQuote }) {
             <div className="flex items-baseline justify-between mb-2">
               <span className={`text-2xl font-bold ${priceColorClass}`}>
                 {formatPrice(effectivePrice)}
+                <SessionBadge quote={liveQuote} className="ml-1.5 -translate-y-0.5" />
               </span>
               <span className={`text-sm font-semibold ${getPriceChangeColor(dailyChangePct)}`}>
                 {formatPercent(dailyChangePct)}
@@ -296,19 +305,19 @@ const ETFCard = memo(function ETFCard({ etf, summary, liveQuote }) {
               <div>
                 <span className="text-gray-500 dark:text-gray-400">시가</span>
                 <div className="font-medium text-gray-900 dark:text-gray-100">
-                  {formatPrice(hasLiveQuote && liveQuote.open != null ? liveQuote.open : latestPrice?.open_price)}
+                  {formatPrice(liveOhl('open', 'open_price'))}
                 </div>
               </div>
               <div>
                 <span className="text-gray-500 dark:text-gray-400">고가</span>
                 <div className="font-medium text-red-600 dark:text-red-400">
-                  {formatPrice(hasLiveQuote && liveQuote.high != null ? liveQuote.high : latestPrice?.high_price)}
+                  {formatPrice(liveOhl('high', 'high_price'))}
                 </div>
               </div>
               <div>
                 <span className="text-gray-500 dark:text-gray-400">저가</span>
                 <div className="font-medium text-blue-600 dark:text-blue-400">
-                  {formatPrice(hasLiveQuote && liveQuote.low != null ? liveQuote.low : latestPrice?.low_price)}
+                  {formatPrice(liveOhl('low', 'low_price'))}
                 </div>
               </div>
             </div>

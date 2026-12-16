@@ -84,3 +84,15 @@ def test_session_date_follows_market_open():
     # 장 시작 전·주말이면 직전 평일
     assert timeutil.session_date(datetime(2026, 12, 14, 8, 30, tzinfo=kst)) == date(2026, 12, 11)
     assert timeutil.session_date(datetime(2026, 12, 13, 11, 0, tzinfo=kst)) == date(2026, 12, 11)
+
+
+def test_trade_session_boundaries():
+    from datetime import datetime, timezone
+    from app.timeutil import KST, trade_session
+    at = lambda hms: datetime.fromisoformat(f"2026-12-16T{hms}").replace(tzinfo=KST)
+    assert trade_session(at("08:59:59")) == "pre"
+    assert trade_session(at("09:00:00")) == "regular"
+    assert trade_session(at("15:30:59")) == "regular"
+    assert trade_session(at("15:31:00")) == "after"
+    # UTC로 들어와도 KST로 바꿔 판정한다(00:30 UTC = 09:30 KST).
+    assert trade_session(datetime(2026, 12, 16, 0, 30, tzinfo=timezone.utc)) == "regular"

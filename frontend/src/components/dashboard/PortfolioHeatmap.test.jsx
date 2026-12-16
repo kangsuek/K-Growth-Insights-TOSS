@@ -151,6 +151,28 @@ describe('실시간 시세 적용 조건', () => {
     )
     expect(screen.getByTestId('heatmap-cell-005930').textContent).toContain('종가: 71,400원')
   })
+
+  it('개장 전 NXT 체결이면 무거래 대신 개장 전(NXT)를 표시한다', () => {
+    // 장 시작 전: 분봉은 직전 거래일 폴백이지만 NXT 프리마켓 체결은 있다
+    const intraday = { '005930': { date: '2020-01-02', data: [{ price: 69000 }, { price: 70000 }] } }
+    const quotes = { '005930': {
+      last: 71400, prev_close: 70000, session: 'pre', regular_last: null,
+      updated_at: `${today}T08:30:00+09:00`,
+    } }
+    renderWithProviders(
+      <PortfolioHeatmap etfs={[etfs[0]]} batchSummary={batchSummary} quotes={quotes} intradayByTicker={intraday} />
+    )
+    expect(screen.getByTestId('heatmap-corner-label')).toHaveTextContent('개장 전(NXT)')
+    expect(screen.getByTestId('heatmap-cell-005930').textContent).toContain('현재가: 71,400원 개장 전(NXT)')
+  })
+
+  it('NXT 체결이 없는 폴백 종목은 그대로 무거래를 표시한다', () => {
+    const intraday = { '005930': { date: '2020-01-02', data: [{ price: 69000 }, { price: 70000 }] } }
+    renderWithProviders(
+      <PortfolioHeatmap etfs={[etfs[0]]} batchSummary={batchSummary} intradayByTicker={intraday} />
+    )
+    expect(screen.getByTestId('heatmap-corner-label')).toHaveTextContent('무거래')
+  })
 })
 
 describe('formatChangeWithArrow', () => {

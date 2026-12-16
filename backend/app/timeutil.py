@@ -52,6 +52,25 @@ def last_market_close(now: datetime | None = None) -> datetime:
     return datetime.combine(day, MARKET_CLOSE, tzinfo=KST)
 
 
+# 정규장 체결 구간의 끝(포함). 15:30 종가 단일가 체결까지 정규장으로 본다.
+REGULAR_SESSION_END = time(15, 30, 59)
+
+
+def trade_session(at: datetime) -> str:
+    """체결 시각(KST)이 속한 구간: 'pre'(09:00 전) | 'regular'(09:00:00~15:30:59) | 'after'.
+
+    토스 trade:kr 체결은 KRX 정규장과 NXT 프리·정규·애프터마켓을 합산해 푸시한다. 시가·고가·
+    저가와 오늘 봉은 정규장 체결로만 만들고, 그 밖의 체결은 현재가에만 반영해 구간을 표시한다.
+    공휴일 달력은 없어 고려하지 않는다(휴장일엔 체결 자체가 없다).
+    """
+    t = at.astimezone(KST).time()
+    if t < MARKET_OPEN:
+        return "pre"
+    if t <= REGULAR_SESSION_END:
+        return "regular"
+    return "after"
+
+
 def previous_weekday(day: date) -> date:
     """직전 평일(전 거래일). 공휴일 달력은 없어 평일 휴장일도 거래일로 본다."""
     day -= timedelta(days=1)

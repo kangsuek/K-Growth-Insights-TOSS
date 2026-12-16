@@ -10,8 +10,13 @@
 
 /ws/realtime 자체 프로토콜(우리 백엔드↔프론트엔드, 토스 프로토콜과 별개):
 - 연결 시 1회: {"type":"snapshot","data":{"quotes":{symbol:quote}}}
-- 체결/정합보정마다: {"type":"quote","data":{symbol,open,high,low,last,prev_close,updated_at}}
+- 체결/정합보정마다: {"type":"quote","data":{symbol,open,high,low,last,prev_close,updated_at,
+  session,regular_last}}
   (카드/헤더용 집계값 — WS가 시가/고가/저가를 안 주므로 틱 누적 + REST 정합 보정으로 계산)
+
+토스 trade:kr는 KRX 정규장과 NXT 프리(08:00~)·애프터(~20:00) 체결을 합산해 푸시한다.
+시가/고가/저가·regular_last는 정규장(09:00:00~15:30:59) 체결로만 만들고, last는 구간과
+무관한 마지막 체결가다(session으로 그 체결이 개장 전/정규장/애프터 중 어디인지 알려 준다).
 원시 체결 틱은 프론트가 쓰지 않아 중계하지 않는다(예전엔 체결마다 trade 메시지와 종목당
 200건 체결 이력을 보내 대역폭·CPU만 썼다).
 """
@@ -26,7 +31,7 @@ from datetime import datetime, timedelta, timezone
 
 import websockets
 
-from app import config
+from app import config, timeutil
 from app.database import get_connection
 from app.services import alerts
 from app.services.toss_client import TossAuthError, toss_client
@@ -39,6 +44,8 @@ SUBSCRIPTION_REFRESH_SECONDS = 10
 RECV_POLL_TIMEOUT_SECONDS = 5
 MAX_BACKOFF_SECONDS = 30
 QUOTE_RECONCILE_INTERVAL_SECONDS = 30
+# 정규장 시가를 찾으려 1분봉을 09:00까지 거슬러 받을 때의 페이지 상한(200봉×3 ≈ 10시간).
+MAX_MINUTE_PAGES = 3
 
 # 시장 지수(코스피/코스닥)는 종목과 달리 WS 푸시가 없어 REST 폴링으로 quotes에 합류시킨다.
 INDEX_SYMBOLS = ("KOSPI", "KOSDAQ")
@@ -120,6 +127,28 @@ def _today_kst() -> str:
     return datetime.now(KST).date().isoformat()
 
 
+def _now_kst() -> datetime:
+    return datetime.now(KST)
+
+
+def _trade_time(timestamp: str | None) -> datetime:
+    """체결 timestamp(ISO8601)를 datetime으로. 없거나 형식이 다르면 수신 시각으로 본다."""
+    if timestamp:
+        try:
+            parsed = datetime.fromisoformat(timestamp)
+            if parsed.tzinfo is not None:
+                return parsed
+        except ValueError:
+            pass
+    return _now_kst()
+
+
+def _is_regular_minute(candle: dict, today: str) -> bool:
+    """오늘 정규장(09:00~15:30) 구간의 1분봉인지. 분봉 timestamp는 그 분의 시작 시각이다."""
+    ts = str(candle.get("timestamp") or "")
+    return ts[:10] == today and "09:00" <= ts[11:16] <= "15:30"
+
+
 def _empty_quote(symbol: str) -> dict:
     return {
         "symbol": symbol,
@@ -131,6 +160,21 @@ def _empty_quote(symbol: str) -> dict:
         "last": None,
         "prev_close": None,
         "updated_at": None,
+        # last 체결의 구간('pre' | 'regular' | 'after'). 화면이 '개장 전(NXT)'/'애프터(NXT)'를 표시한다.
+        "session": None,
+        # 마지막 정규장 체결가 — 오늘 봉 종가·주간 수익률은 이 값으로 만든다(NXT 시간외 제외).
+        "regular_last": None,
+    }
+
+
+def _empty_seed_state(trade_date: str) -> dict:
+    """정합 보정 내부 상태(심볼별, 거래일 단위). quote와 달리 프론트로 내보내지 않는다."""
+    return {
+        "trade_date": trade_date,
+        "daily_fetched": False,        # 1일봉(전일 종가) 조회는 하루 1회면 충분하다
+        "candle_prev_close": None,
+        "minute_synced_until": None,   # 병합을 마친 가장 최근 정규장 분봉 timestamp
+        "regular_final": False,        # 15:31 이후 최종 정합을 마쳤으면 그날은 더 받지 않는다
     }
 
 
@@ -144,6 +188,7 @@ class TossRealtimeManager:
         self._current_symbols: set[str] = set()
         self._stopping = False
         self.quotes: dict[str, dict] = {}
+        self._seed_state: dict[str, dict] = {}
         # 목표가 규칙이 있는 종목과, 지금 판정 중인 종목(종목당 동시 판정 1건으로 제한).
         self._price_alert_tickers: set[str] = set()
         self._alert_checks_inflight: set[str] = set()
@@ -253,6 +298,13 @@ class TossRealtimeManager:
             self.quotes[symbol] = quote
         return quote
 
+    def _seed_state_for_today(self, symbol: str) -> dict:
+        state = self._seed_state.get(symbol)
+        if state is None or state["trade_date"] != _today_kst():
+            state = _empty_seed_state(_today_kst())
+            self._seed_state[symbol] = state
+        return state
+
     def _spawn_seed_task(self, symbol: str) -> None:
         """새로 추가된 심볼의 quote를 백그라운드로 시딩한다.
 
@@ -312,7 +364,7 @@ class TossRealtimeManager:
         return {"quotes": dict(self.quotes)}
 
     async def seed_quote(self, symbol: str) -> None:
-        """기준가(prev_close) + (있다면) 오늘자 봉의 시가/고가/저가로 quote를 채우거나 정합 보정한다.
+        """기준가(prev_close)와 정규장 시가/고가/저가를 REST로 채우거나 정합 보정한다.
 
         기준가는 30초마다 매번 다시 계산한다(한 번 정하면 끝까지 남던 예전 방식은, 앱 기동
         시점에 DB가 비어 있거나 며칠 지난 상태면 틀린 기준가가 하루 종일 남았다). 우선순위:
@@ -320,50 +372,114 @@ class TossRealtimeManager:
           2. 토스 1일봉의 전일 확정 종가 — DB가 아직 보충 수집 전이어도 직전 거래일을 정확히 짚음
              (ETF 구성종목처럼 DB 이력이 아예 없는 심볼도 이 값을 쓴다)
           3. DB 오늘 이전 최신 종가 — 최후 폴백(_load_db_prev_close)
+
+        토스 1일봉의 '오늘 봉'은 NXT 프리마켓 체결부터 생겨 시가/고가/저가에 시간외 가격이
+        섞일 수 있으므로 쓰지 않는다. 전일 종가만 하루 1회 받아 두고, 정규장 시가/고가/저가는
+        1분봉의 09:00~15:30 구간으로 보정한다(_reconcile_regular_minutes).
         """
-        quote = self._quote_for_today(symbol)
+        self._quote_for_today(symbol)
+        state = self._seed_state_for_today(symbol)
 
         today_base = await asyncio.to_thread(_load_today_base, symbol)
 
-        payload = await toss_client.get(
-            "/api/v1/candles", params={"symbol": symbol, "interval": "1d", "count": 2}
-        )
-        candles = payload["result"]["candles"]
-        # 다른 await 사이에 날짜가 바뀌었을 수 있어 다시 확인한다.
+        if not state["daily_fetched"]:
+            payload = await toss_client.get(
+                "/api/v1/candles", params={"symbol": symbol, "interval": "1d", "count": 2}
+            )
+            candles = payload["result"]["candles"]
+            # 다른 await 사이에 날짜가 바뀌었을 수 있어 다시 확인한다.
+            state = self._seed_state_for_today(symbol)
+            candle_prev_close = None
+            if candles:
+                if candles[0]["timestamp"][:10] == _today_kst():
+                    if len(candles) >= 2:
+                        candle_prev_close = float(candles[1]["closePrice"])
+                else:
+                    # 오늘자 봉이 아직 없으면(장 시작 전 등) 최신 봉 자체가 가장 최근 확정 종가다.
+                    candle_prev_close = float(candles[0]["closePrice"])
+            state["candle_prev_close"] = candle_prev_close
+            state["daily_fetched"] = True
+
         quote = self._quote_for_today(symbol)
-
-        candle_prev_close = None
-        today_candle = None
-        if candles:
-            if candles[0]["timestamp"][:10] == _today_kst():
-                today_candle = candles[0]
-                if len(candles) >= 2:
-                    candle_prev_close = float(candles[1]["closePrice"])
-            else:
-                # 오늘자 봉이 아직 없으면(장 시작 전 등) 최신 봉 자체가 가장 최근 확정 종가다.
-                candle_prev_close = float(candles[0]["closePrice"])
-
-        prev_close = today_base if today_base is not None else candle_prev_close
+        prev_close = today_base if today_base is not None else state["candle_prev_close"]
         if prev_close is None:
             prev_close = await asyncio.to_thread(_load_db_prev_close, symbol)
+            quote = self._quote_for_today(symbol)
         if prev_close is not None:
             quote["prev_close"] = prev_close
 
-        if today_candle is None:
-            # 오늘자 미확정 봉이 없으면 시가/고가/저가는 틱으로만 채운다(핸들러 쪽 로직).
-            return
+        now = _now_kst()
+        if now.time() >= timeutil.MARKET_OPEN and not state["regular_final"]:
+            await self._reconcile_regular_minutes(symbol, now)
 
-        # 시가는 하루 중 유일하게 고정된 값이라 그대로 덮어써도 안전하다. 반면 고가/저가는
-        # REST 스냅샷이 그 사이 들어온 틱보다 지연되어 있을 수 있어, 무조건 덮어쓰면 이미
-        # 관측한 고가/저가를 후퇴시킬 수 있다 — 항상 더 넓은 범위로만 병합(max/min)한다.
-        quote["open"] = float(today_candle["openPrice"])
-        rest_high = float(today_candle["highPrice"])
-        rest_low = float(today_candle["lowPrice"])
-        quote["high"] = rest_high if quote["high"] is None else max(quote["high"], rest_high)
-        quote["low"] = rest_low if quote["low"] is None else min(quote["low"], rest_low)
-        if quote["last"] is None:
-            quote["last"] = float(today_candle["closePrice"])
-            quote["updated_at"] = today_candle["timestamp"]
+    async def _reconcile_regular_minutes(self, symbol: str, now: datetime) -> None:
+        """토스 1분봉의 정규장 구간(09:00~15:30)으로 시가/고가/저가·regular_last를 보정한다.
+
+        - 그날 처음이면(앱을 장중에 켠 경우 포함) 09:00에 닿을 때까지 거슬러 받아 정규장 시가를 고정한다.
+        - 이후엔 마지막으로 병합한 분부터 지금까지만 한 페이지로 받는다(심볼당 1회/바퀴).
+        - 고가/저가는 넓히는 방향으로만 병합한다(REST가 틱보다 늦을 수 있어 후퇴시키지 않음).
+        - 15:31 이후 한 번 최종 정합을 마치면 그날은 더 요청하지 않는다(애프터는 정규장과 무관).
+        """
+        today = _today_kst()
+        state = self._seed_state_for_today(symbol)
+        now_kst = now.astimezone(KST).replace(microsecond=0)
+        end = min(now_kst, datetime.combine(now_kst.date(), timeutil.REGULAR_SESSION_END, tzinfo=KST))
+        first_sync = state["minute_synced_until"] is None
+        if first_sync:
+            count = 200
+        else:
+            synced = datetime.fromisoformat(state["minute_synced_until"])
+            count = min(200, max(2, int((end - synced).total_seconds() // 60) + 2))
+
+        regular: dict[str, dict] = {}
+        before = end.isoformat()
+        for _ in range(MAX_MINUTE_PAGES if first_sync else 1):
+            payload = await toss_client.get(
+                "/api/v1/candles",
+                params={"symbol": symbol, "interval": "1m", "count": count, "before": before},
+            )
+            result = payload.get("result") or {}
+            candles = result.get("candles") or []
+            for candle in candles:
+                if _is_regular_minute(candle, today):
+                    regular[candle["timestamp"]] = candle   # 페이지 경계(nextBefore 포함) 중복 제거
+            oldest = str(candles[-1].get("timestamp") or "") if candles else ""
+            next_before = result.get("nextBefore")
+            if not candles or not next_before or oldest[:10] < today or oldest[11:16] <= "09:00":
+                break
+            before = next_before
+
+        if _today_kst() != today:
+            return  # 응답을 기다리는 사이 날짜가 바뀌었다
+        quote = self._quote_for_today(symbol)
+        state = self._seed_state_for_today(symbol)
+        if regular:
+            ordered = [regular[ts] for ts in sorted(regular)]
+            rest_high = max(float(c["highPrice"]) for c in ordered)
+            rest_low = min(float(c["lowPrice"]) for c in ordered)
+            quote["high"] = rest_high if quote["high"] is None else max(quote["high"], rest_high)
+            quote["low"] = rest_low if quote["low"] is None else min(quote["low"], rest_low)
+            if first_sync and ordered[0]["timestamp"][11:16] >= "09:00":
+                # 거슬러 받은 범위의 첫 정규장 분봉 시가 = 오늘 정규장 시가(틱 유실 대비 고정).
+                quote["open"] = float(ordered[0]["openPrice"])
+            elif quote["open"] is None:
+                quote["open"] = float(ordered[0]["openPrice"])
+            newest = ordered[-1]
+            if quote["regular_last"] is None or now_kst.time() > timeutil.REGULAR_SESSION_END:
+                # 장중엔 틱이 더 최신이라 비어 있을 때만 채우고, 정규장이 끝난 뒤 최종 정합에서는
+                # 15:30 종가 단일가 틱이 유실됐을 수 있어 마지막 정규장 분봉 종가로 확정한다.
+                quote["regular_last"] = float(newest["closePrice"])
+            if quote["last"] is None:
+                quote["last"] = float(newest["closePrice"])
+                quote["updated_at"] = newest["timestamp"]
+                quote["session"] = "regular"
+            synced_until = state["minute_synced_until"]
+            if synced_until is None or newest["timestamp"] > synced_until:
+                state["minute_synced_until"] = newest["timestamp"]
+        # 정규장 분봉이 아직 없으면(09:00 직후 등) minute_synced_until이 비어 있어 다음 바퀴에 다시
+        # 처음부터 받는다.
+        if now_kst.time() > timeutil.REGULAR_SESSION_END:
+            state["regular_final"] = True
 
     async def _seed_quote_safe(self, symbol: str) -> None:
         before = dict(self.quotes.get(symbol, {}))
@@ -477,14 +593,19 @@ class TossRealtimeManager:
                 return
             price = float(trade["price"])
             timestamp = trade.get("timestamp")
+            session = timeutil.trade_session(_trade_time(timestamp))
             # 날짜가 바뀌었으면 quote를 새로 시작한 뒤 방금 받은 체결을 반영한다.
             quote = self._quote_for_today(symbol)
 
-            quote["open"] = price if quote["open"] is None else quote["open"]
-            quote["high"] = price if quote["high"] is None else max(quote["high"], price)
-            quote["low"] = price if quote["low"] is None else min(quote["low"], price)
+            # 시가/고가/저가는 정규장 체결로만 — NXT 프리·애프터 체결은 현재가에만 반영한다.
+            if session == "regular":
+                quote["open"] = price if quote["open"] is None else quote["open"]
+                quote["high"] = price if quote["high"] is None else max(quote["high"], price)
+                quote["low"] = price if quote["low"] is None else min(quote["low"], price)
+                quote["regular_last"] = price
             quote["last"] = price
             quote["updated_at"] = timestamp
+            quote["session"] = session
             self.last_trade_at = timestamp
             await self.broadcast({"type": "quote", "data": dict(quote)})
             self._spawn_alert_check(symbol, price)

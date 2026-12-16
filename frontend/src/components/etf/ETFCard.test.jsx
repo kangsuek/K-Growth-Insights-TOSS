@@ -247,6 +247,30 @@ describe('ETFCard', () => {
     })
   })
 
+  it('개장 전 NXT 체결이면 현재가 옆에 표시하고, 시가/고가/저가는 어제 값을 쓰지 않는다', async () => {
+    const preQuote = {
+      last: 9000, prev_close: 10000, session: 'pre', regular_last: null,
+      open: null, high: null, low: null, updated_at: `${todayKst()}T08:30:00+09:00`,
+    }
+    renderWithProviders(<ETFCard etf={mockETF} liveQuote={preQuote} />)
+
+    expect(await screen.findByTestId('session-badge')).toHaveTextContent('개장 전(NXT)')
+    // 시가·고가·저가 세 칸 모두 '-'(정규장 전 — 어제 봉 값을 오늘처럼 보이지 않게)
+    expect(screen.getByText('시가').nextSibling).toHaveTextContent('-')
+    expect(screen.getByText('고가').nextSibling).toHaveTextContent('-')
+    expect(screen.getByText('저가').nextSibling).toHaveTextContent('-')
+  })
+
+  it('정규장 체결이면 배지를 표시하지 않는다', async () => {
+    const liveQuote = {
+      last: 9000, prev_close: 10000, session: 'regular', regular_last: 9000,
+      open: 9100, high: 9200, low: 8900, updated_at: `${todayKst()}T10:00:00+09:00`,
+    }
+    renderWithProviders(<ETFCard etf={mockETF} liveQuote={liveQuote} />)
+    await waitFor(() => expect(screen.getByText('9,100')).toBeInTheDocument())
+    expect(screen.queryByTestId('session-badge')).not.toBeInTheDocument()
+  })
+
   it('지난 날짜의 실시간 시세는 현재가에 쓰지 않는다', async () => {
     const staleQuote = { last: 9000, prev_close: 10000, updated_at: '2020-01-02T15:30:00+09:00' }
     renderWithProviders(<ETFCard etf={mockETF} liveQuote={staleQuote} />)

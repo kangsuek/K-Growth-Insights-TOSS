@@ -19,7 +19,7 @@ import {
 import { CSS } from '@dnd-kit/utilities'
 import PropTypes from 'prop-types'
 import { useContainerWidth } from '../../hooks/useContainerWidth'
-import { isLiveToday, liveWeeklyReturn, mergeLiveSparkline, todayKst } from '../../utils/realtime'
+import { isLiveToday, liveWeeklyReturn, mergeLiveSparkline, quoteSessionLabel, todayKst } from '../../utils/realtime'
 
 /**
  * 일간 변동률에 따른 셀 배경색
@@ -217,7 +217,7 @@ const buildMacdCombo = (macdArr, signalArr, w, h) => {
  * 작으면 기존 중앙정렬 텍스트를 보여준다.
  */
 const HeatmapCell = (props) => {
-  const { x, y, width, height, name, changePct, closePrice, prevClose, weeklyReturn, sparkPrices, macdSeries, isFallbackDay, isInvested } = props
+  const { x, y, width, height, name, changePct, closePrice, sessionLabel, prevClose, weeklyReturn, sparkPrices, macdSeries, isFallbackDay, isInvested } = props
   // 셀마다 별도 <svg>라 좌표(x, y)가 모두 0이다 — clipPath ID는 좌표 대신 useId로 고유하게 만든다
   // (드래그 오버레이가 같은 종목 셀을 한 번 더 그려도 충돌하지 않음).
   const clipId = `hm-clip-${useId().replace(/:/g, '')}`
@@ -238,8 +238,12 @@ const HeatmapCell = (props) => {
   const canShowChange = width > 40 && textAreaH > 14
   const canShowWeekly = width > 60 && textAreaH > 50
 
-  // 셀 폭에 맞게 이름 자르기
-  const maxChars = Math.floor(width / 9)
+  // 오른쪽 위 상태 표시: NXT 개장 전·애프터 체결이면 그 구간, 아니면 직전 거래일 폴백일 때 '무거래'.
+  // 개장 전엔 분봉이 어제 것(폴백)이라 '무거래'가 뜨지만, 실제로는 NXT 체결이 있으므로 구간을 우선한다.
+  const cornerLabel = sessionLabel || (isFallbackDay ? '무거래' : null)
+
+  // 셀 폭에 맞게 이름 자르기(구간 라벨은 '무거래'보다 길어 그만큼 이름 자리를 더 비운다)
+  const maxChars = Math.floor((sessionLabel ? width - 50 : width) / 9)
   const displayName = name && name.length > maxChars
     ? name.slice(0, maxChars - 1) + '..'
     : name
@@ -296,7 +300,7 @@ const HeatmapCell = (props) => {
   // 네이티브 툴팁 텍스트
   const tooltipText = [
     name,
-    closePrice ? `종가: ${formatPrice(closePrice)}원` : '',
+    closePrice ? `${sessionLabel ? '현재가' : '종가'}: ${formatPrice(closePrice)}원${sessionLabel ? ` ${sessionLabel}` : ''}` : '',
     `일간: ${changeStr}`,
     weeklyReturn != null ? `주간: ${weeklyStr}` : '',
     prevClose ? `전일 종가: ${formatPrice(Math.round(prevClose))}원 (미니그래프 점선)` : '',
@@ -335,8 +339,9 @@ const HeatmapCell = (props) => {
             >
               {displayName}
             </text>
-            {isFallbackDay && (
+            {cornerLabel && (
               <text
+                data-testid="heatmap-corner-label"
                 x={x + width - 1 - padX}
                 y={y + 1 + padY + nameRowH / 2}
                 textAnchor="end"
@@ -346,7 +351,7 @@ const HeatmapCell = (props) => {
                 fontWeight="700"
                 opacity={0.85}
               >
-                무거래
+                {cornerLabel}
               </text>
             )}
             <text
@@ -445,6 +450,8 @@ const HeatmapCell = (props) => {
                 fontWeight="normal"
               >
                 {formatPrice(closePrice)}원
+                {/* NXT 개장 전·애프터 체결가면 구간 표시(셀이 좁아 짧게) */}
+                {sessionLabel && <tspan fontSize={9}> {sessionLabel}</tspan>}
               </text>
             )}
             {canShowChange && (
@@ -717,6 +724,7 @@ export default function PortfolioHeatmap({ etfs, batchSummary, quotes, intradayB
         size: 1, // 모든 종목 동일 크기
         changePct: Number(changePct) || 0,
         closePrice,
+        sessionLabel: quoteSessionLabel(liveQuote),
         prevClose,
         weeklyReturn: weeklyReturn != null ? Number(weeklyReturn) : null,
         sparkPrices,

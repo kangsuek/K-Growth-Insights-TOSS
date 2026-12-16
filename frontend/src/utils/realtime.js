@@ -45,31 +45,56 @@ export function isLiveToday(quote) {
 }
 
 /**
+ * 마지막 체결이 정규장 밖(NXT 개장 전·애프터)이면 현재가 옆에 붙일 라벨, 아니면 null.
+ *
+ * 토스 체결은 KRX 정규장과 NXT 프리·애프터를 합산해 오므로, 장 밖 가격이 현재가로 보일 때
+ * 어느 시간대 체결인지 알려 준다(백엔드 quote.session, 체결 시각 기준).
+ */
+export function quoteSessionLabel(quote) {
+  if (!isLiveToday(quote)) return null
+  if (quote.session === 'pre') return '개장 전(NXT)'
+  if (quote.session === 'after') return '애프터(NXT)'
+  return null
+}
+
+/**
+ * 오늘 정규장 체결가(오늘 봉 종가·주간 수익률용). 정규장 체결 전이거나 오늘 시세가 아니면 null.
+ */
+export function regularLast(quote) {
+  return isLiveToday(quote) && quote.regular_last != null ? quote.regular_last : null
+}
+
+/**
  * 최신순(DESC) 일봉 배열의 오늘 봉을 실시간 시세로 합친 새 배열을 반환한다.
  *
- * - 맨 앞 행이 오늘이면 그 행을 교체한다: 시가는 실시간 시가 우선, 고가/저가는 기존 행과
- *   실시간 값 중 더 넓은 범위, 종가는 현재가, 등락률은 기준가(prev_close)로 재계산.
+ * - 오늘 봉은 **정규장 체결로만** 만든다: 종가는 정규장 마지막 체결가(regular_last), 시가/고가/저가는
+ *   quote 값(백엔드가 정규장 체결로만 계산). NXT 개장 전·애프터 가격은 섞지 않는다.
+ * - 맨 앞 행이 오늘이면 그 행을 교체한다: 시가/고가/저가는 실시간(정규장) 값 우선 — DB 행(네이버
+ *   통합 시세, NXT 포함)은 실시간 값이 없을 때만 쓴다. 종가는 정규장 마지막 체결가, 등락률은 기준가로 재계산.
  *   거래량은 WS 체결이 누적 거래량을 주지 않아 기존(배치) 값을 유지한다.
  * - 맨 앞 행이 오늘이 아니면 allowAppend일 때만 오늘 봉을 새로 붙인다(거래량 null).
  *   과거 기간을 조회 중인 차트에 오늘 봉이 끼어들지 않도록 호출부가 결정한다.
- * - 오늘 체결 시세가 없으면 원본을 그대로 돌려준다.
+ * - 오늘 정규장 체결이 없으면(장 시작 전 등) 원본을 그대로 돌려준다.
  *
  * @param {Array} pricesDesc - [{date, open_price, high_price, low_price, close_price, volume, daily_change_pct}] 최신순
- * @param {Object} quote - {open, high, low, last, prev_close, updated_at}
+ * @param {Object} quote - {open, high, low, last, regular_last, prev_close, updated_at}
  * @param {{allowAppend?: boolean}} options
  * @returns {Array}
  */
 export function mergeLiveDailyCandle(pricesDesc, quote, { allowAppend = false } = {}) {
-  if (!Array.isArray(pricesDesc) || !isLiveToday(quote)) return pricesDesc
+  const last = regularLast(quote)
+  if (!Array.isArray(pricesDesc) || last == null) return pricesDesc
 
   const today = todayKst()
-  const last = quote.last
   const changePct = quote.prev_close ? ((last - quote.prev_close) / quote.prev_close) * 100 : null
   const head = pricesDesc[0]
 
   if (head?.date === today) {
-    const highs = [head.high_price, quote.high, last].filter((v) => v != null)
-    const lows = [head.low_price, quote.low, last].filter((v) => v != null)
+    // 시가/고가/저가는 실시간(정규장 전용, 백엔드가 1분봉으로 보정)을 그대로 쓴다. DB 오늘 행(네이버)은
+    // NXT 프리마켓까지 합친 통합 시세라 고가/저가를 섞으면 장 밖 가격이 오늘 봉에 들어간다
+    // (2026-12-16 009150: 네이버 시가·고가 886,000·893,000 = NXT 프리마켓 값). 실시간 값이 없을 때만 폴백.
+    const highs = (quote.high != null ? [quote.high, last] : [head.high_price, last]).filter((v) => v != null)
+    const lows = (quote.low != null ? [quote.low, last] : [head.low_price, last]).filter((v) => v != null)
     const merged = {
       ...head,
       open_price: quote.open ?? head.open_price ?? last,
@@ -99,7 +124,7 @@ export function mergeLiveDailyCandle(pricesDesc, quote, { allowAppend = false } 
 }
 
 /**
- * DB 종가 기준 주간 수익률(%)을 실시간 현재가 기준으로 환산한다.
+ * DB 종가 기준 주간 수익률(%)을 실시간 정규장 체결가 기준으로 환산한다(NXT 장 밖 가격 제외).
  *
  * 기준가(7일 전 종가)는 그대로 두고 현재가만 바꾼다: (1 + w) × (현재가 / DB 최신 종가) − 1.
  * DB 최신 행이 오늘이고 오늘 체결 시세가 있을 때만 환산한다 — 최신 행이 전일이면 그 주간
@@ -112,12 +137,14 @@ export function mergeLiveDailyCandle(pricesDesc, quote, { allowAppend = false } 
  */
 export function liveWeeklyReturn(weeklyReturn, latestRow, quote) {
   if (weeklyReturn == null || !latestRow?.close_price) return weeklyReturn
-  if (latestRow.date !== todayKst() || !isLiveToday(quote)) return weeklyReturn
-  return ((1 + weeklyReturn / 100) * (quote.last / latestRow.close_price) - 1) * 100
+  const last = regularLast(quote)
+  if (latestRow.date !== todayKst() || last == null) return weeklyReturn
+  return ((1 + weeklyReturn / 100) * (last / latestRow.close_price) - 1) * 100
 }
 
 /**
- * 분봉 가격 배열(스파크라인)의 끝을 실시간 현재가로 이어 붙인다.
+ * 분봉 가격 배열(스파크라인)의 끝을 실시간 정규장 체결가로 이어 붙인다.
+ * 정규장 그래프라 NXT 개장 전·애프터 가격은 붙이지 않는다(regular_last 기준).
  *
  * 분봉 이력은 스케줄러가 1분 주기로 수집하므로, 그 사이 분이 바뀌면 마지막 분봉은 이미
  * 지난 분의 값이다. 그때도 끝점을 덮어쓰면 직전 분 종가가 사라지므로 마지막 체결 시각
@@ -133,15 +160,19 @@ export function liveWeeklyReturn(weeklyReturn, latestRow, quote) {
  */
 export function mergeLiveSparkline(bars, quote) {
   const prices = (Array.isArray(bars) ? bars : []).map((b) => b.price)
-  if (!isLiveToday(quote)) return prices
-  if (prices.length === 0) return [quote.last]
+  const last = regularLast(quote)
+  if (last == null) return prices
+  if (prices.length === 0) return [last]
 
   const lastBarMinute = bars[bars.length - 1]?.datetime?.slice(0, 16)
-  const tradeMinute = quote.updated_at.slice(0, 16)
+  // 마지막 체결이 애프터면 그 시각이 아니라 정규장 마지막 분(15:30)에 둔다.
+  const tradeMinute = quote.session === 'after'
+    ? `${quote.updated_at.slice(0, 10)}T15:30`
+    : quote.updated_at.slice(0, 16)
   if (!lastBarMinute || tradeMinute <= lastBarMinute) {
-    return [...prices.slice(0, -1), quote.last]
+    return [...prices.slice(0, -1), last]
   }
-  return [...prices, quote.last]
+  return [...prices, last]
 }
 
 /**

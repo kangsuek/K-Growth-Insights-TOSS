@@ -21,7 +21,8 @@ import IntradayChart from '../components/charts/IntradayChart'
 import { formatPrice, formatNumber, formatPercent, getPriceChangeColor } from '../utils/format'
 import { CACHE_STALE_TIME_STATIC, CACHE_STALE_TIME_FAST, CACHE_STALE_TIME_SLOW } from '../constants'
 import { calculateDateRange } from '../utils/dateRange'
-import { nowKstMinuteIso, todayKst, isLiveToday, mergeLiveDailyCandle } from '../utils/realtime'
+import { nowKstMinuteIso, todayKst, isLiveToday, mergeLiveDailyCandle, regularLast } from '../utils/realtime'
+import SessionBadge from '../components/common/SessionBadge'
 import { calculateRSI, calculateMACD, calculateSupportResistance } from '../utils/technicalIndicators'
 
 /**
@@ -458,8 +459,11 @@ export default function ETFDetail() {
     // 폴백된 차트 끝에 오늘 막대가 붙거나, 전일 체결값이 오늘 막대로 섞이지 않게.
     if (!isMarketHours || !isLiveToday(liveQuote) || isIntradayFallbackDay) return base
 
-    const price = liveQuote.last
+    // 정규장(09:00~15:30) 체결가로만 막대를 만든다 — NXT 애프터 체결이나 15:31 이후 분이
+    // 오늘의 가격 흐름에 붙지 않게.
+    const price = regularLast(liveQuote)
     const minute = nowKstMinuteIso()
+    if (price == null || minute.slice(11, 16) > '15:30') return base
     let bar = liveMinuteBarRef.current
     if (bar.ticker !== ticker || bar.minute !== minute) {
       bar = { ticker, minute, open: price, high: price, low: price, close: price }
@@ -823,6 +827,7 @@ export default function ETFDetail() {
                             {h.weight != null ? `${h.weight.toFixed(2)}%` : '-'}
                           </td>
                           <td className={`py-1.5 text-right font-medium ${getPriceChangeColor(changePct)}`}>
+                            <SessionBadge quote={holdingQuote} className="mr-1" />
                             {formatPercent(changePct)}
                           </td>
                         </tr>
@@ -851,7 +856,10 @@ export default function ETFDetail() {
               <div className="grid grid-cols-2 gap-x-4 gap-y-3">
                 <div>
                   <span className="text-sm text-gray-500 dark:text-gray-400">종가</span>
-                  <p className="text-xl font-bold mt-0.5 text-gray-900 dark:text-gray-100">{formatPrice(effectivePrice)}</p>
+                  <p className="text-xl font-bold mt-0.5 text-gray-900 dark:text-gray-100">
+                    {formatPrice(effectivePrice)}
+                    <SessionBadge quote={liveQuote} className="ml-1.5 -translate-y-0.5" />
+                  </p>
                 </div>
                 <div>
                   <span className="text-sm text-gray-500 dark:text-gray-400">전일 대비</span>
