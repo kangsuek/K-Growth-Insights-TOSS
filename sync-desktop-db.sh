@@ -6,6 +6,8 @@
 # 사용법:
 #   ./sync-desktop-db.sh
 set -euo pipefail
+# 새로 만드는 DB·백업 파일(보유 종목·거래내역)은 소유자만 읽고 쓸 수 있게 만든다.
+umask 077
 trap 'echo "" >&2; echo "✘ 실패 (sync-desktop-db.sh:${LINENO})" >&2' ERR
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

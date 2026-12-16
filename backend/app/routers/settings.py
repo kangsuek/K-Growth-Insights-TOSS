@@ -98,8 +98,14 @@ def get_stocks():
     return repository.list_stocks_full()
 
 
+_TICKER_FORMAT_ERROR = "티커는 영문 대문자·숫자 6자여야 합니다(예: 005930, 0142D0)"
+
+
 @router.post("/stocks", status_code=201)
 def create_stock(stock: StockCreate):
+    # 등록된 티커는 이후 네이버 요청 URL 경로에 그대로 쓰이므로 형식이 맞는 것만 받는다.
+    if not naver_client.is_valid_ticker(stock.ticker):
+        raise HTTPException(status_code=400, detail=_TICKER_FORMAT_ERROR)
     try:
         created = repository.create_stock(stock.model_dump())
     except ValueError as exc:
@@ -127,6 +133,8 @@ def reorder_stocks(tickers: list[str]):
 @router.get("/stocks/{ticker}/validate")
 def validate_ticker(ticker: str):
     """네이버 모바일 API로 티커 유효성·기본정보 확인."""
+    if not naver_client.is_valid_ticker(ticker):
+        raise HTTPException(status_code=400, detail=_TICKER_FORMAT_ERROR)
     basic = naver_client.fetch_stock_basic(ticker)
     if not basic or not basic.get("name"):
         raise HTTPException(status_code=404, detail="종목을 찾을 수 없습니다")

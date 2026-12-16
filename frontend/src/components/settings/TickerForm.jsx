@@ -172,7 +172,9 @@ export default function TickerForm({ mode, initialData, prefillData, onSubmit, o
   }
 
   const handleChange = (e) => {
-    const { name, value } = e.target
+    const { name } = e.target
+    // 티커는 서버가 영문 대문자·숫자 6자만 받으므로 입력 단계에서 대문자로 맞춘다.
+    const value = name === 'ticker' ? e.target.value.toUpperCase() : e.target.value
 
     setFormData(prev => ({ ...prev, [name]: value }))
     // 에러 클리어
@@ -230,6 +232,7 @@ export default function TickerForm({ mode, initialData, prefillData, onSubmit, o
     const newErrors = {}
 
     if (!formData.ticker) newErrors.ticker = '티커 코드는 필수입니다.'
+    else if (!/^[0-9A-Z]{6}$/.test(formData.ticker)) newErrors.ticker = '티커는 영문 대문자·숫자 6자여야 합니다(예: 005930, 0142D0).'
     if (!formData.name) newErrors.name = '종목명은 필수입니다.'
     if (!formData.type) newErrors.type = '타입은 필수입니다.'
     // theme is now optional

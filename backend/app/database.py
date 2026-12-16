@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import logging
+import os
 import sqlite3
 from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 
-from app import timeutil
+from app import config, timeutil
 from app.config import DATABASE_PATH
 
 logger = logging.getLogger(__name__)
@@ -406,4 +407,23 @@ def init_db() -> None:
             "CREATE INDEX IF NOT EXISTS idx_catalog_sector ON stock_catalog (sector, is_active)"
         )
         _migrate_legacy_purchase_data(conn)
+    _restrict_permissions()
     logger.info("Database initialized at %s", DATABASE_PATH)
+
+
+def _restrict_permissions() -> None:
+    """DB(보유 종목·거래내역)를 같은 기기의 다른 사용자 계정이 읽지 못하게 소유자 전용으로 둔다.
+
+    DB 파일과 WAL/SHM은 0600(SQLite는 새 WAL/SHM을 DB 파일 권한으로 만든다). 폴더는 기본 위치
+    (backend/data — 백업본·api_keys.json도 함께 있음)일 때만 0700으로 바꾼다. 사용자가 DATABASE_PATH로
+    다른 경로를 지정했다면 공유 폴더일 수 있어 폴더 권한은 건드리지 않는다. Windows에서는 영향 없음.
+    """
+    db = Path(DATABASE_PATH)
+    try:
+        for f in (db, Path(f"{db}-wal"), Path(f"{db}-shm")):
+            if f.exists():
+                os.chmod(f, 0o600)
+        if db.parent.resolve() == Path(config.DATA_DIR).resolve():
+            os.chmod(db.parent, 0o700)
+    except OSError:
+        logger.warning("DB 파일 권한 설정 실패", exc_info=True)

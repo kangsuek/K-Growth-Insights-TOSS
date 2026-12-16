@@ -67,6 +67,24 @@ describe('TickerForm 컴포넌트', () => {
       expect(mockOnSubmit).not.toHaveBeenCalled()
     })
 
+    it('티커 입력은 대문자로 바뀌고, 형식이 틀리면 제출되지 않는다', async () => {
+      renderWithProviders(
+        <TickerForm mode="create" onSubmit={mockOnSubmit} onClose={mockOnClose} isSubmitting={false} />
+      )
+
+      const tickerInput = screen.getByPlaceholderText(/티커|005930/)
+      fireEvent.change(tickerInput, { target: { name: 'ticker', value: '0142d0' } })
+      expect(tickerInput.value).toBe('0142D0')
+
+      fireEvent.change(tickerInput, { target: { name: 'ticker', value: '../news' } })
+      fireEvent.click(screen.getByText('추가'))
+
+      await waitFor(() => {
+        expect(screen.getByText(/티커는 영문 대문자·숫자 6자여야 합니다/)).toBeInTheDocument()
+      })
+      expect(mockOnSubmit).not.toHaveBeenCalled()
+    })
+
     it('관련 키워드를 쉼표로 구분하여 입력할 수 있다', async () => {
       renderWithProviders(
         <TickerForm

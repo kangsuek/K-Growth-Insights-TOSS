@@ -14,6 +14,7 @@ the rest of the app never deals with Naver's string/comma/sign formatting.
 """
 from __future__ import annotations
 
+import functools
 import html
 import logging
 import random
@@ -55,6 +56,28 @@ HEADERS = {
 # Naver mobile API rejects pageSize > 60 with a 400.
 MAX_PAGE_SIZE = 60
 DEFAULT_TIMEOUT = 10.0
+
+
+# 한국 상장 종목 코드: 영문 대문자·숫자 6자(예: 005930, 0142D0). 코드가 그대로 URL 경로에
+# 들어가므로('../news' 같은 값이면 같은 도메인의 다른 경로로 요청이 간다) 형식이 맞을 때만 요청한다.
+TICKER_RE = re.compile(r"^[0-9A-Z]{6}$")
+
+
+def is_valid_ticker(code) -> bool:
+    return isinstance(code, str) and bool(TICKER_RE.fullmatch(code))
+
+
+def _requires_ticker(default_factory):
+    """첫 인자(종목 코드)가 형식에 맞지 않으면 요청 없이 실패 기본값(None/[])을 돌려준다."""
+    def decorate(fn):
+        @functools.wraps(fn)
+        def wrapper(code, *args, **kwargs):
+            if not is_valid_ticker(code):
+                logger.warning("%s: 잘못된 종목 코드 형식이라 요청하지 않음: %r", fn.__name__, code)
+                return default_factory()
+            return fn(code, *args, **kwargs)
+        return wrapper
+    return decorate
 
 
 def _client() -> httpx.Client:
@@ -183,6 +206,7 @@ def _localdatetime_to_iso(value: str) -> str:
     return f"{s[0:4]}-{s[4:6]}-{s[6:8]}T{s[8:10]}:{s[10:12]}:{s[12:14]}"
 
 
+@_requires_ticker(lambda: None)
 def fetch_stock_basic(code: str) -> Optional[dict]:
     """Current snapshot: name, exchange, close price, change, change pct."""
     url = f"{MSTOCK_BASE}/{code}/basic"
@@ -205,6 +229,7 @@ def fetch_stock_basic(code: str) -> Optional[dict]:
     }
 
 
+@_requires_ticker(list)
 def fetch_daily_prices(code: str, pages: int = 1) -> list[dict]:
     """
     Daily OHLCV, newest first.
@@ -252,6 +277,7 @@ def _flow_row(it: dict) -> dict:
 _FLOW_MAX_PAGES = 60
 
 
+@_requires_ticker(list)
 def fetch_trading_flow(code: str, pages: int = 1, days: int | None = None) -> list[dict]:
     """
     Investor trading flow (net buy quantities), newest first.
@@ -322,6 +348,7 @@ def _parse_minute_bars(items) -> list[dict]:
     return rows
 
 
+@_requires_ticker(list)
 def fetch_intraday(code: str) -> list[dict]:
     """
     Minute bars for the latest trading session, chronological order.
@@ -377,6 +404,7 @@ def _fetch_minute_bars(url: str, code: str) -> list[dict]:
         return []
 
 
+@_requires_ticker(lambda: None)
 def fetch_stock_fundamentals(code: str) -> Optional[dict]:
     """주식 요약 펀더멘털: integration.totalInfos의 안정적 `code` 키로 파싱.
 
@@ -413,6 +441,7 @@ def fetch_stock_fundamentals(code: str) -> Optional[dict]:
     }
 
 
+@_requires_ticker(lambda: None)
 def fetch_etf_fundamentals(code: str) -> Optional[dict]:
     """ETF 핵심지표: integration.etfKeyIndicator 파싱.
 
@@ -450,6 +479,7 @@ def fetch_etf_fundamentals(code: str) -> Optional[dict]:
     }
 
 
+@_requires_ticker(list)
 def fetch_etf_holdings(code: str) -> list[dict]:
     """ETF 구성종목 Top10: etfAnalysis.etfTop10MajorConstituentAssets 파싱.
 
