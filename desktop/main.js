@@ -1,4 +1,4 @@
-const { app, BrowserWindow, protocol, net, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, protocol, net, ipcMain, dialog, shell } = require('electron');
 const { spawn, execSync } = require('child_process');
 const path = require('path');
 const http = require('http');
@@ -667,6 +667,34 @@ function stopBackend() {
     }, 5000);
   }
 }
+
+// ─── 외부 링크 처리 ──────────────────────────────────────────────────────
+// 뉴스·네이버 증권 같은 외부 페이지가 앱 창(preload 상속) 안에서 열리지 않도록, 새 창 요청과
+// 앱 밖으로의 이동은 모두 막고 http(s) 주소만 기본 브라우저로 넘긴다.
+function isExternalHttpUrl(url) {
+  try {
+    const { protocol } = new URL(url);
+    return protocol === 'http:' || protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function isInAppUrl(url) {
+  return url.startsWith('app://localhost/') || url.startsWith('file://');
+}
+
+app.on('web-contents-created', (_event, contents) => {
+  contents.setWindowOpenHandler(({ url }) => {
+    if (isExternalHttpUrl(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  contents.on('will-navigate', (event, url) => {
+    if (isInAppUrl(url)) return;
+    event.preventDefault();
+    if (isExternalHttpUrl(url)) shell.openExternal(url);
+  });
+});
 
 // ─── IPC Handlers ────────────────────────────────────────────────────────
 function setupIpcHandlers() {

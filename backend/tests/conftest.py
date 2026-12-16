@@ -50,6 +50,13 @@ def _allow_testclient_host(monkeypatch):
     monkeypatch.setattr(config, "ALLOWED_HOSTS", [*config.ALLOWED_HOSTS, "testserver"])
 
 
+@pytest.fixture(autouse=True)
+def _csrf_header_not_required_by_default(monkeypatch):
+    """기존 테스트는 X-Requested-With 없이 POST/PUT/DELETE를 보내므로 기본으로 끈다.
+    CSRF 방어 자체는 test_host_guard.py에서 켠 상태로 검증한다."""
+    monkeypatch.setattr(config, "CSRF_HEADER_REQUIRED", False)
+
+
 def seed_stock(ticker: str, name: str, type_: str = "STOCK", theme: str | None = None):
     """stocks 테이블에 종목 1건을 삽입하는 헬퍼."""
     with database.get_connection() as conn:

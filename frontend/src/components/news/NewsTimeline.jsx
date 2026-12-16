@@ -12,6 +12,21 @@ const NEWS_WINDOW_MAX_HEIGHT = 950
 const NEWS_WINDOW_SCREEN_RATIO = 0.8
 
 /**
+ * 외부 기사 링크로 쓸 수 있는 URL이면 그대로, 아니면 undefined를 돌려준다.
+ * 뉴스 URL은 외부 API 응답이라 `javascript:` 같은 스킴이 섞이면 클릭 시 앱 안에서 실행될 수 있어
+ * http/https만 허용한다.
+ */
+export function safeExternalUrl(url) {
+  if (typeof url !== 'string') return undefined
+  try {
+    const { protocol } = new URL(url)
+    return protocol === 'http:' || protocol === 'https:' ? url : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
  * 뉴스 기사를 화면 크기에 맞춘 큰 창으로 연다.
  *
  * 설치형 앱(PWA·앱 모드) 창에서는 target="_blank" 링크가 작은 팝업으로 열려
@@ -21,7 +36,7 @@ const NEWS_WINDOW_SCREEN_RATIO = 0.8
  * @returns {Window|null} 열린 창. 팝업이 차단되면 null
  */
 export function openNewsWindow(url) {
-  if (!url) return null
+  if (!safeExternalUrl(url)) return null
 
   const screenWidth = window.screen?.availWidth || window.innerWidth
   const screenHeight = window.screen?.availHeight || window.innerHeight
@@ -185,6 +200,10 @@ const NewsTimeline = ({ ticker, newsData, isLoading, error }) => {
   // 수식어 키를 누른 클릭(새 탭/새 창 등)은 브라우저 기본 동작을 그대로 둔다.
   const handleNewsClick = (e) => {
     if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
+    // 데스크톱 앱은 새 창 요청을 모두 외부 브라우저로 넘기고 거부한다(desktop/main.js).
+    // 여기서 팝업을 열면 null이 돌아와 폴백·기본 링크 동작까지 겹쳐 기사가 여러 번 열리므로,
+    // 기본 링크 동작(target=_blank → 외부 브라우저 한 번)에만 맡긴다.
+    if (window.electronAPI) return
 
     const opened = openNewsWindow(e.currentTarget.href)
     // 팝업이 차단됐다면 기본 동작(링크 이동)에 맡긴다.
@@ -284,7 +303,7 @@ const NewsTimeline = ({ ticker, newsData, isLoading, error }) => {
                     >
                       {/* 제목 */}
                       <a
-                        href={news.url}
+                        href={safeExternalUrl(news.url)}
                         target="_blank"
                         rel="noopener noreferrer"
                         onClick={handleNewsClick}

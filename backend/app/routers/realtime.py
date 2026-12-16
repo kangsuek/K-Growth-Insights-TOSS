@@ -20,6 +20,10 @@ router = APIRouter()
 async def realtime_ws(websocket: WebSocket, ticket: str | None = None) -> None:
     # 브라우저 네이티브 WebSocket은 커스텀 헤더를 못 붙이므로, 장기 비밀키 대신
     # 연결 직전 발급받은 1회용 티켓을 쿼리파라미터로 검사한다(app.security 참고).
+    # WebSocket엔 CORS가 없어, 다른 사이트가 관심종목 시세 스트림에 붙지 못하게 Origin을 직접 본다.
+    if not security.is_allowed_ws_origin(websocket.headers):
+        await websocket.close(code=1008)
+        return
     if config.API_KEY and not security.consume_ws_ticket(ticket):
         await websocket.close(code=1008)  # policy violation
         return

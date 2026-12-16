@@ -33,6 +33,9 @@ const api = axios.create({
   timeout: DEFAULT_API_TIMEOUT,
   headers: {
     'Content-Type': 'application/json',
+    // CSRF 방어: 백엔드는 상태 변경 요청에 이 헤더를 요구한다(backend/app/security.py
+    // CsrfGuardMiddleware). 커스텀 헤더라 다른 사이트는 CORS 프리플라이트에 막혀 붙일 수 없다.
+    'X-Requested-With': 'XMLHttpRequest',
   },
 })
 

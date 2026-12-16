@@ -51,6 +51,10 @@ ALLOWED_HOSTS = [
     if h.strip()
 ]
 
+# 상태 변경 요청(POST·PUT·PATCH·DELETE)에 X-Requested-With 헤더를 요구할지(CSRF 방어,
+# app/security.py CsrfGuardMiddleware). 테스트에서만 끈다.
+CSRF_HEADER_REQUIRED = True
+
 # 토스증권 Open API 자격증명(실시간 시세용). 저장소 루트 .env를 TOSS(TOSS/backend)와 공유하며,
 # 값이 없으면 TossRealtimeManager가 조용히 비활성 상태로 남는다(app/services/realtime.py).
 TOSS_API_BASE_URL = os.getenv("TOSS_API_BASE_URL", "https://openapi.tossinvest.com")

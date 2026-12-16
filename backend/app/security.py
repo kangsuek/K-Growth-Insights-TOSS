@@ -58,6 +58,58 @@ class HostGuardMiddleware:
         await PlainTextResponse("Invalid host header", status_code=400)(scope, receive, send)
 
 
+# --- CSRF 방어 ------------------------------------------------------------------
+
+_UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+class CsrfGuardMiddleware:
+    """/api의 상태 변경 요청(POST·PUT·PATCH·DELETE)에 X-Requested-With 헤더를 요구한다.
+
+    본문 없는 POST(예: /api/data/collect-all)는 다른 사이트가 form·fetch 단순 요청으로 보내도
+    프리플라이트 없이 실행된다. 커스텀 헤더를 붙이면 브라우저가 반드시 CORS 프리플라이트를
+    거치고, 허용 출처(CORS_ORIGINS) 밖에서는 막힌다. 우리 프론트(axios)는 항상 이 헤더를 보낸다.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if (
+            scope["type"] != "http"
+            or not config.CSRF_HEADER_REQUIRED
+            or scope.get("method") not in _UNSAFE_METHODS
+            or not scope.get("path", "").startswith("/api/")
+        ):
+            await self.app(scope, receive, send)
+            return
+        if any(name == b"x-requested-with" for name, _ in scope.get("headers") or []):
+            await self.app(scope, receive, send)
+            return
+        await PlainTextResponse("Missing X-Requested-With header", status_code=403)(scope, receive, send)
+
+
+def _origin_hostport(origin: str) -> str:
+    """'https://mymac.ts.net' → 'mymac.ts.net', 'http://localhost:5173' → 'localhost:5173'."""
+    return origin.split("://", 1)[-1].rstrip("/").lower()
+
+
+def is_allowed_ws_origin(headers) -> bool:
+    """실시간 WS 연결의 Origin을 검사한다(다른 사이트가 시세 스트림을 엿보지 못하게).
+
+    WebSocket에는 CORS가 적용되지 않아 직접 확인해야 한다. Origin이 없으면(브라우저가 아닌
+    클라이언트) 허용하고, CORS_ORIGINS(데스크톱 app://localhost 포함)에 있거나 Origin 호스트가
+    접속한 Host(Vite 프록시를 거쳤으면 X-Forwarded-Host)와 같으면 허용한다.
+    """
+    origin = headers.get("origin")
+    if not origin:
+        return True
+    if origin.rstrip("/") in {o.strip().rstrip("/") for o in config.CORS_ORIGINS}:
+        return True
+    target = headers.get("x-forwarded-host") or headers.get("host") or ""
+    return _origin_hostport(origin) == target.strip().lower()
+
+
 def is_local_request(request: Request) -> bool:
     """이 앱을 실행 중인 맥에서 직접 연 화면의 요청인지 판정한다(원본 API 키 조회 허용 기준).
 
@@ -79,7 +131,8 @@ def is_local_request(request: Request) -> bool:
 def require_api_key(key: str | None = Security(_api_key_header)) -> None:
     if not config.API_KEY:
         return
-    if key != config.API_KEY:
+    # 응답 시간 차이로 키를 한 글자씩 추측하지 못하도록 상수 시간으로 비교한다.
+    if key is None or not secrets.compare_digest(key.encode(), config.API_KEY.encode()):
         raise HTTPException(status_code=401, detail="유효하지 않은 API 키입니다")
 
 

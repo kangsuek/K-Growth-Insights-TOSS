@@ -77,6 +77,9 @@ tailnet에 다른 사람을 초대할 때는 API_KEY를 설정할 것.
 백엔드는 Host 헤더를 `ALLOWED_HOSTS`(기본 localhost·127.0.0.1·::1)로 검증해 DNS 리바인딩을 막고, 원본 API 키 조회
 (`/api/settings/api-keys?raw=true`)는 맥에서 직접 연 화면에서만 허용한다 — Vite 프록시가 원래 Host를 `X-Forwarded-Host`로
 넘기고 백엔드 `security.is_local_request`가 `*.ts.net` 경유를 거부한다(휴대폰에선 마스킹 값만 보이고 새 값 저장은 가능).
+`/api`의 POST·PUT·PATCH·DELETE는 `X-Requested-With` 헤더가 필수(CSRF 방어, axios 인스턴스가 자동으로 붙임 — 새 HTTP
+클라이언트를 만들면 이 헤더를 꼭 넣을 것)이고, `/ws/realtime`은 Origin이 CORS_ORIGINS 또는 접속 Host와 같아야 한다.
+데스크톱 앱은 새 창·외부 이동을 모두 막고 http(s) 링크만 기본 브라우저로 연다(`desktop/main.js` `web-contents-created`).
 
 ## 아키텍처 (현재)
 

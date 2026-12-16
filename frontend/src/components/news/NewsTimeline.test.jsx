@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithProviders } from '../../test/utils'
-import NewsTimeline, { openNewsWindow } from './NewsTimeline'
+import NewsTimeline, { openNewsWindow, safeExternalUrl } from './NewsTimeline'
 import * as api from '../../services/api'
 
 const mockNews = [
@@ -200,6 +200,37 @@ describe('NewsTimeline', () => {
         '_blank',
         expect.stringContaining('width=')
       )
+    })
+
+    it('http(s)가 아닌 URL은 창을 열지 않는다', () => {
+      const openSpy = vi.spyOn(window, 'open')
+
+      expect(openNewsWindow('javascript:alert(1)')).toBeNull()
+      expect(openNewsWindow('file:///etc/passwd')).toBeNull()
+      expect(openSpy).not.toHaveBeenCalled()
+    })
+
+    it('safeExternalUrl은 http/https만 통과시킨다', () => {
+      expect(safeExternalUrl('https://example.com/a')).toBe('https://example.com/a')
+      expect(safeExternalUrl('http://example.com/a')).toBe('http://example.com/a')
+      expect(safeExternalUrl('javascript:alert(1)')).toBeUndefined()
+      expect(safeExternalUrl('data:text/html,hi')).toBeUndefined()
+      expect(safeExternalUrl('not a url')).toBeUndefined()
+      expect(safeExternalUrl(undefined)).toBeUndefined()
+    })
+
+    it('데스크톱 앱에서는 팝업을 직접 열지 않고 기본 링크 동작에 맡긴다', async () => {
+      const user = userEvent.setup()
+      const openSpy = vi.spyOn(window, 'open').mockReturnValue(null)
+      window.electronAPI = {}
+      try {
+        const link = await openNewsList(user)
+        await user.click(link)
+        // 기본 링크 동작(target=_blank)이 jsdom에서 window.open을 부르지 않으므로 호출 0회.
+        expect(openSpy).not.toHaveBeenCalled()
+      } finally {
+        delete window.electronAPI
+      }
     })
 
     it('cmd/ctrl 클릭은 브라우저 기본 동작에 맡긴다', async () => {

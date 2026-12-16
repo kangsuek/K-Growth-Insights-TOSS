@@ -12,7 +12,7 @@ from app.database import init_db
 from app.routers import (
     alerts, data, etfs, market, news, realtime, scanner, settings, simulation,
 )
-from app.security import HostGuardMiddleware, require_api_key
+from app.security import CsrfGuardMiddleware, HostGuardMiddleware, require_api_key
 from app.services import api_keys, app_settings, catalog, scheduler, stocks_sync
 from app.services.realtime import realtime_manager
 
@@ -66,7 +66,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-# 나중에 추가한 미들웨어가 바깥쪽이라, Host 검증이 CORS보다 먼저 실행된다.
+# 나중에 추가한 미들웨어가 바깥쪽이다. 실행 순서: Host 검증 → CSRF 헤더 검사 → CORS.
+# CSRF 검사는 OPTIONS(프리플라이트)를 건드리지 않으므로 CORS 프리플라이트 응답은 그대로 나간다.
+app.add_middleware(CsrfGuardMiddleware)
 app.add_middleware(HostGuardMiddleware)
 
 _auth = [Depends(require_api_key)]

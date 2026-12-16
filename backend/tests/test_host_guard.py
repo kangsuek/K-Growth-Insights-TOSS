@@ -81,3 +81,71 @@ def test_masked_lookup_still_works_remotely(stored_keys):
     )
     assert resp.status_code == 200
     assert resp.json()["keys"]["NAVER_CLIENT_ID"].startswith("nave*")
+
+
+# --- CSRF(X-Requested-With) ----------------------------------------------------
+
+
+@pytest.fixture
+def csrf_on(monkeypatch):
+    monkeypatch.setattr(config, "CSRF_HEADER_REQUIRED", True)
+
+
+def test_unsafe_request_without_header_rejected(csrf_on):
+    # 본문 없는 POST — 다른 사이트가 단순 요청으로 보낼 수 있던 형태.
+    assert client.post("/api/settings/stocks/reorder", content="[]").status_code == 403
+    assert client.delete("/api/settings/ticker-catalog").status_code == 403
+
+
+def test_unsafe_request_with_header_passes(csrf_on):
+    resp = client.post(
+        "/api/settings/stocks/reorder", json=[], headers={"X-Requested-With": "XMLHttpRequest"}
+    )
+    assert resp.status_code == 200
+
+
+def test_safe_request_needs_no_header(csrf_on):
+    assert client.get("/api/settings/stocks").status_code == 200
+
+
+def test_preflight_not_blocked(csrf_on):
+    resp = client.options(
+        "/api/settings/stocks/reorder",
+        headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "x-requested-with,content-type",
+        },
+    )
+    assert resp.status_code == 200
+
+
+# --- 실시간 WS Origin ------------------------------------------------------------
+
+
+def _ws_rejected(headers: dict) -> bool:
+    try:
+        with client.websocket_connect("/ws/realtime", headers=headers):
+            return False
+    except WebSocketDisconnect as exc:
+        return exc.code == 1008
+
+
+def test_ws_foreign_origin_rejected():
+    assert _ws_rejected({"Origin": "https://evil.example"})
+
+
+def test_ws_allowed_origins():
+    assert not _ws_rejected({})  # 브라우저가 아닌 클라이언트
+    assert not _ws_rejected({"Origin": "http://localhost:5173"})  # CORS_ORIGINS
+    assert not _ws_rejected({"Origin": "http://testserver"})  # 같은 Host
+    # Tailscale 휴대폰 — Vite가 원래 Host를 X-Forwarded-Host로 넘긴다.
+    assert not _ws_rejected(
+        {"Origin": "https://mymac.tail1234.ts.net", "X-Forwarded-Host": "mymac.tail1234.ts.net"}
+    )
+
+
+def test_ws_origin_must_match_forwarded_host():
+    assert _ws_rejected(
+        {"Origin": "https://evil.example", "X-Forwarded-Host": "mymac.tail1234.ts.net"}
+    )

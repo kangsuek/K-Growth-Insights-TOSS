@@ -37,6 +37,13 @@ export default defineConfig(({ mode }) => ({
         target: process.env.VITE_API_TARGET || 'http://localhost:8000',
         changeOrigin: true,
         ws: true,
+        // 백엔드 WS Origin 검사(security.is_allowed_ws_origin)가 Tailscale 페이지의 Origin과
+        // 원래 Host를 비교할 수 있게 넘긴다. 클라이언트가 보낸 값은 항상 덮어쓴다.
+        configure: (proxy) => {
+          proxy.on('proxyReqWs', (proxyReq, req) => {
+            proxyReq.setHeader('X-Forwarded-Host', req.headers.host || '')
+          })
+        },
       },
     },
   },
