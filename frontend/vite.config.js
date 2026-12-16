@@ -23,6 +23,14 @@ export default defineConfig(({ mode }) => ({
         changeOrigin: true,
         secure: false,
         ws: true,
+        // 원래 브라우저가 보낸 Host를 넘겨, 백엔드가 맥에서 직접 연 화면(localhost)과
+        // Tailscale 경유(*.ts.net) 요청을 구분하게 한다(원본 API 키 조회는 로컬 전용 —
+        // backend/app/security.py is_local_request). 클라이언트가 보낸 값은 항상 덮어쓴다.
+        configure: (proxy) => {
+          proxy.on('proxyReq', (proxyReq, req) => {
+            proxyReq.setHeader('X-Forwarded-Host', req.headers.host || '')
+          })
+        },
       },
       // 실시간 시세 WebSocket — 페이지와 같은 출처로 받아 백엔드로 넘긴다(services/api.js realtimeWsBase).
       '/ws': {

@@ -44,6 +44,12 @@ def _api_key_disabled_by_default(monkeypatch):
     monkeypatch.setattr(config, "API_KEY", None)
 
 
+@pytest.fixture(autouse=True)
+def _allow_testclient_host(monkeypatch):
+    """TestClient는 Host를 'testserver'로 보내므로 Host 검증 허용 목록에 넣어 둔다."""
+    monkeypatch.setattr(config, "ALLOWED_HOSTS", [*config.ALLOWED_HOSTS, "testserver"])
+
+
 def seed_stock(ticker: str, name: str, type_: str = "STOCK", theme: str | None = None):
     """stocks 테이블에 종목 1건을 삽입하는 헬퍼."""
     with database.get_connection() as conn:

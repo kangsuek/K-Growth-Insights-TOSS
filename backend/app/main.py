@@ -12,7 +12,7 @@ from app.database import init_db
 from app.routers import (
     alerts, data, etfs, market, news, realtime, scanner, settings, simulation,
 )
-from app.security import require_api_key
+from app.security import HostGuardMiddleware, require_api_key
 from app.services import api_keys, app_settings, catalog, scheduler, stocks_sync
 from app.services.realtime import realtime_manager
 
@@ -66,6 +66,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# 나중에 추가한 미들웨어가 바깥쪽이라, Host 검증이 CORS보다 먼저 실행된다.
+app.add_middleware(HostGuardMiddleware)
 
 _auth = [Depends(require_api_key)]
 app.include_router(alerts.router, dependencies=_auth)

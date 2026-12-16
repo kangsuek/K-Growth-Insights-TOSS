@@ -7,6 +7,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
+from app import security
 from app.services import api_keys, app_settings, catalog, naver_client, repository, transactions
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
@@ -228,15 +229,13 @@ def clear_ticker_catalog():
 
 # --- API 키 ------------------------------------------------------------------
 
-# raw=true(평문 조회)는 이 앱을 실행 중인 로컬 기기에서 온 요청만 허용한다.
-# 인증 체계가 없는 로컬 앱이라, 원격에서 접근 가능한 상태(예: --host 0.0.0.0으로 띄운
-# 개발 서버)에서도 API 키 원본이 그냥 노출되지 않도록 하는 최소 방어선이다.
-_LOOPBACK_HOSTS = {"127.0.0.1", "::1"}
+# raw=true(평문 조회)는 이 앱을 실행 중인 맥에서 직접 연 화면의 요청만 허용한다.
+# 휴대폰(Tailscale → Vite 프록시)이나 원격 접속에서는 마스킹 값만 받고, 새 값 입력·저장은 그대로 된다.
 
 
 @router.get("/api-keys")
 def get_api_keys(request: Request, raw: bool = Query(False)):
-    if raw and (request.client is None or request.client.host not in _LOOPBACK_HOSTS):
+    if raw and not security.is_local_request(request):
         raise HTTPException(status_code=403, detail="raw 조회는 로컬 요청에서만 허용됩니다")
     return api_keys.get_keys(raw=raw)
 

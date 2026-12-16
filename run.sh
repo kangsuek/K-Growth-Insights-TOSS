@@ -29,6 +29,7 @@ FRONTEND_LOG="$FRONTEND_LOG_DIR/frontend.log"
 
 if [ "$BACKEND_HOST" != "127.0.0.1" ]; then
   echo "⚠ 백엔드를 $BACKEND_HOST 로 띄웁니다 — .env에 API_KEY를 설정하지 않았다면 같은 네트워크의 누구나 접근할 수 있습니다."
+  echo "  다른 기기에서 IP로 직접 접속하려면 .env의 ALLOWED_HOSTS에 그 IP를 추가해야 합니다(기본은 localhost만 허용)."
 fi
 
 # --- 사전 점검: 필요한 도구와 의존성이 없으면 설치한다 ---

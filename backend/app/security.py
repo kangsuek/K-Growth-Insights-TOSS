@@ -5,12 +5,75 @@ import secrets
 import threading
 import time
 
-from fastapi import HTTPException, Security
+from fastapi import HTTPException, Request, Security
 from fastapi.security import APIKeyHeader
+from starlette.responses import PlainTextResponse
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app import config
 
 _api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
+
+_LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+def _hostname(host_header: str) -> str:
+    """Host 헤더 값에서 포트를 떼고 소문자 호스트명만 남긴다('[::1]:8000' → '::1')."""
+    host = host_header.strip().lower()
+    if host.startswith("["):  # IPv6 리터럴
+        return host[1:host.find("]")] if "]" in host else host[1:]
+    return host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+
+
+# --- Host 헤더 검증(DNS 리바인딩 방어) -------------------------------------------
+
+
+class HostGuardMiddleware:
+    """허용 목록(config.ALLOWED_HOSTS)에 없는 Host로 온 http/websocket 요청을 거부한다.
+
+    백엔드는 127.0.0.1에만 바인딩하지만, 악성 웹페이지가 DNS 리바인딩으로 자기 도메인을
+    127.0.0.1로 바꾸면 브라우저가 그 페이지와 같은 출처로 백엔드 응답을 읽을 수 있다. 이때도
+    Host 헤더는 공격자 도메인으로 남으므로 여기서 막힌다. 목록은 요청 시점에 읽어
+    테스트·런타임에서 바꿀 수 있게 한다('*'이면 검사하지 않음).
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] not in ("http", "websocket") or "*" in config.ALLOWED_HOSTS:
+            await self.app(scope, receive, send)
+            return
+        host = ""
+        for name, value in scope.get("headers") or []:
+            if name == b"host":
+                host = value.decode("latin-1")
+                break
+        if _hostname(host) in config.ALLOWED_HOSTS:
+            await self.app(scope, receive, send)
+            return
+        if scope["type"] == "websocket":
+            await send({"type": "websocket.close", "code": 1008})
+            return
+        await PlainTextResponse("Invalid host header", status_code=400)(scope, receive, send)
+
+
+def is_local_request(request: Request) -> bool:
+    """이 앱을 실행 중인 맥에서 직접 연 화면의 요청인지 판정한다(원본 API 키 조회 허용 기준).
+
+    휴대폰은 Tailscale serve → Vite 프록시를 거쳐 들어와 백엔드에서 보면 클라이언트가 항상
+    127.0.0.1이라, 접속 주소만으로는 구분이 안 된다. 그래서 Vite가 원래 브라우저의 Host를
+    X-Forwarded-Host로 덮어써 넘기게 하고(vite.config.js), 그 값이 로컬 호스트일 때만 허용한다.
+    Tailscale serve가 붙이는 신원 헤더가 있으면 이중으로 거부한다.
+    """
+    if request.client is None or request.client.host not in _LOOPBACK_HOSTS:
+        return False
+    if request.headers.get("tailscale-user-login"):
+        return False
+    forwarded_host = request.headers.get("x-forwarded-host")
+    if forwarded_host is not None and _hostname(forwarded_host) not in _LOOPBACK_HOSTS:
+        return False
+    return True
 
 
 def require_api_key(key: str | None = Security(_api_key_header)) -> None:

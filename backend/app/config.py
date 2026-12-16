@@ -41,6 +41,16 @@ CORS_ORIGINS = os.getenv(
     "CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
 ).split(",")
 
+# 백엔드가 받아들이는 Host 헤더 목록(포트 제외, 쉼표 구분). DNS 리바인딩 방어용이다:
+# 악성 웹페이지가 자기 도메인을 127.0.0.1로 바꿔 붙여도 Host는 그 도메인으로 남아 여기서 막힌다.
+# Vite 프록시(changeOrigin)·Electron 프록시는 Host를 localhost로 보내므로 기본값으로 충분하다.
+# BACKEND_HOST=0.0.0.0으로 LAN IP 직접 접속을 허용할 때는 그 IP를 추가하거나 '*'(검사 끔)로 둔다.
+ALLOWED_HOSTS = [
+    h.strip().lower()
+    for h in os.getenv("ALLOWED_HOSTS", "localhost,127.0.0.1,::1").split(",")
+    if h.strip()
+]
+
 # 토스증권 Open API 자격증명(실시간 시세용). 저장소 루트 .env를 TOSS(TOSS/backend)와 공유하며,
 # 값이 없으면 TossRealtimeManager가 조용히 비활성 상태로 남는다(app/services/realtime.py).
 TOSS_API_BASE_URL = os.getenv("TOSS_API_BASE_URL", "https://openapi.tossinvest.com")
