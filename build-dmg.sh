@@ -57,11 +57,15 @@ done
 
 # 서명 인증서 유무를 미리 알려준다. 없으면 electron-builder가 조용히 건너뛰므로,
 # 다 만들고 나서야 서명이 안 된 걸 알게 되는 일을 막는다.
+SIGN_ARGS=()
 if security find-identity -v -p codesigning 2>/dev/null | grep -q "Developer ID Application"; then
   SIGNED="예"
 else
-  SIGNED="아니오"
-  echo "⚠ 'Developer ID Application' 인증서가 없어 서명 없이 빌드합니다."
+  # 인증서가 없으면 ad-hoc 서명(identity "-")을 한다. 신원 증명은 안 되지만 번들 전체에 서명 봉인이
+  # 생겨, 빌드 후 파일이 바뀌면 `codesign --verify`가 실패한다(asar 무결성 fuse와 함께 변조 탐지).
+  SIGNED="ad-hoc(신원 없음)"
+  SIGN_ARGS=(-c.mac.identity=-)
+  echo "⚠ 'Developer ID Application' 인증서가 없어 ad-hoc 서명으로 빌드합니다."
   echo "  다른 Mac에서 열면 Gatekeeper가 막습니다(우클릭 → 열기로 우회)."
   echo "  배포용은 인증서를 넣고 'cd desktop && npm run build:release'(서명+공증)를 쓰세요."
   echo ""
@@ -135,9 +139,11 @@ echo "▶ 프론트엔드 빌드 (데스크톱 백엔드 포트 ${DESKTOP_BACKEN
 # ── 4. dmg 빌드 ───────────────────────────────────────────────────────────
 # arm64·x64를 한 번에 돌리면 두 dmg가 같은 볼륨 이름으로 동시에 마운트돼
 # hdiutil detach가 실패한다. 반드시 순차 실행한다(electron-builder.yml 주석 참고).
+BUILT_APP_DIRS=()
 build_one() {
   echo "▶ dmg 빌드 ($1)"
-  (cd "$DESKTOP" && npm run "build:$1")
+  if [ "$1" = "arm64" ]; then BUILT_APP_DIRS+=("$RELEASE/mac-arm64"); else BUILT_APP_DIRS+=("$RELEASE/mac"); fi
+  (cd "$DESKTOP" && npm run "build:$1" -- ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"})
 }
 if [ "$ARCH" = "arm64" ] || [ "$ARCH" = "both" ]; then build_one arm64; fi
 if [ "$ARCH" = "x64" ]   || [ "$ARCH" = "both" ]; then build_one x64; fi
@@ -159,6 +165,23 @@ for dmg in "${dmgs[@]}"; do
     exit 1
   fi
 done
+
+# 이번에 빌드한 앱 번들의 서명 봉인 검증(빌드 후 변조·누락 파일이 있으면 여기서 실패한다).
+for app_dir in "${BUILT_APP_DIRS[@]}"; do
+  for app in "$app_dir"/*.app; do
+    if codesign --verify --deep --strict "$app" 2>/dev/null; then
+      echo "  ✔ $(basename "$app_dir")/$(basename "$app")  서명 봉인 정상"
+    else
+      echo "  ✘ $app  서명 검증 실패" >&2
+      exit 1
+    fi
+  done
+done
+
+# 받은 쪽이 파일이 바뀌지 않았는지 확인할 수 있게 SHA-256 체크섬을 남긴다
+# (확인: cd desktop/release && shasum -a 256 -c SHA256SUMS.txt).
+(cd "$RELEASE" && shasum -a 256 -- *.dmg > SHA256SUMS.txt)
+echo "  ✔ SHA256SUMS.txt 생성"
 
 echo ""
 echo "=== 빌드 완료 ==="

@@ -24,6 +24,11 @@
   `com.kgrowth.insights`), productName `K-Growth Insights TOSS`(V2는 `K-Growth Insights`),
   Electron 내부 백엔드 포트 `18100`(V2는 `18000`). `./build-dmg.sh --arch arm64|x64|both`로
   빌드하며, 산출물은 `desktop/release/`(gitignore 대상, 커밋 안 됨).
+  Developer ID 인증서가 없으면 ad-hoc 서명으로 빌드하고 `release/SHA256SUMS.txt`를 남긴다. Electron fuse
+  (`electron-builder.yml` `electronFuses`)로 RunAsNode·NODE_OPTIONS·`--inspect`·file:// 특권을 끄고 asar 무결성
+  검사를 켰으므로, **패키지 앱에는 Playwright `_electron`으로 붙을 수 없다**(자동 검증은 개발 모드로, 패키지 앱은
+  바이너리를 직접 띄워 로그·`curl 127.0.0.1:18100`으로 확인). 로딩 창도 `app://localhost/__loading__/`으로 열고,
+  백엔드 바이트코드 캐시는 `PYTHONPYCACHEPREFIX`로 userData에 둔다(번들 안에 쓰면 서명 봉인이 깨짐).
 
 ## 데이터 소스 분담 (실제 구현 기준)
 

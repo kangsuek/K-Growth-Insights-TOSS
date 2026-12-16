@@ -71,6 +71,20 @@ mac:
   # 기본은 끈다. 자격증명 없이 켜 두면 개발용 빌드가 매번 실패한다.
   # 배포용은 `npm run build:release`로 켠다(아래 package.json 참고).
   notarize: false
+# ── Electron fuse(빌드 시 바이너리에 굽는 보안 스위치) ─────────────────────
+# 기본값은 모두 허용이라, 이 맥에 들어온 다른 프로세스가 ELECTRON_RUN_AS_NODE·NODE_OPTIONS·--inspect로
+# 앱 바이너리를 Node처럼 돌리거나, app.asar를 바꿔치기해도 그대로 실행됐다. 필요 없는 것은 모두 끈다.
+# (패키지 앱은 --inspect가 막혀 Playwright _electron으로 붙을 수 없다 — 자동 검증은 개발 모드로 한다.)
+# 쿠키 암호화는 앱이 쿠키를 쓰지 않고, 서명 신원이 없는 빌드에선 매번 키체인 접근 팝업이 떠서 끈 채로 둔다.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
+  enableCookieEncryption: false
+  loadBrowserProcessSpecificV8Snapshot: false
 dmg:
   title: "${productName}"
   contents:

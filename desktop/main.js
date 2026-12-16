@@ -104,7 +104,9 @@ function createLoadingWindow() {
     },
   });
 
-  loadingWindow.loadFile(path.join(__dirname, 'loading.html'));
+  // file://로 열면 app.asar 안의 파일을 못 읽는다(grantFileProtocolExtraPrivileges fuse를 껐기 때문,
+  // electron-builder.yml). 메인 창과 같은 app:// 스킴으로 연다(registerAppProtocol의 /__loading__/ 분기).
+  loadingWindow.loadURL('app://localhost/__loading__/loading.html');
 }
 
 function sendLoadingStatus(message) {
@@ -171,6 +173,17 @@ function registerAppProtocol() {
   protocol.handle('app', (request) => {
     const url = new URL(request.url);
     let urlPath = decodeURIComponent(url.pathname);
+
+    // 로딩 창 파일(loading.html·loading.css)은 앱 코드(app.asar) 안에 있다. 메인 프로세스의 fs는
+    // asar를 읽을 수 있으므로 직접 읽어 돌려준다. 허용 목록 밖의 이름은 받지 않는다.
+    if (urlPath.startsWith('/__loading__/')) {
+      const LOADING_FILES = { 'loading.html': 'text/html; charset=utf-8', 'loading.css': 'text/css; charset=utf-8' };
+      const name = urlPath.slice('/__loading__/'.length);
+      if (!Object.hasOwn(LOADING_FILES, name)) return new Response('Not found', { status: 404 });
+      return new Response(fs.readFileSync(path.join(__dirname, name)), {
+        headers: { 'content-type': LOADING_FILES[name] },
+      });
+    }
 
     // /api 요청은 백엔드 서버로 프록시
     if (urlPath.startsWith('/api')) {
@@ -556,6 +569,9 @@ async function startBackend() {
     env.DATABASE_PATH = path.join(dataDir, 'kgrowth.db');
     env.STOCKS_CONFIG_PATH = path.join(configDir, 'stocks.json');
     env.VIRTUAL_ENV = path.join(workspace, '.venv');
+    // 백엔드 소스는 .app 번들 안에 있어, 그대로 두면 Python이 번들 안에 __pycache__를 써서
+    // 코드 서명 봉인이 깨진다(codesign --verify 실패). 바이트코드 캐시는 userData 아래에 둔다.
+    env.PYTHONPYCACHEPREFIX = path.join(workspace, '.pycache');
     env.LOG_LEVEL = 'INFO';
 
     // userData/.env에서 Naver API 키 등 사용자 설정 로드
@@ -681,7 +697,8 @@ function isExternalHttpUrl(url) {
 }
 
 function isInAppUrl(url) {
-  return url.startsWith('app://localhost/') || url.startsWith('file://');
+  // 로딩 창까지 모두 app://로 열므로 file://은 앱 내부로 보지 않는다.
+  return url.startsWith('app://localhost/');
 }
 
 app.on('web-contents-created', (_event, contents) => {
