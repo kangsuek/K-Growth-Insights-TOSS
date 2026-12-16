@@ -45,6 +45,5 @@ export function disable() {
 /** 알림 이벤트 하나를 OS 알림으로 띄운다(꺼져 있으면 아무것도 하지 않음). */
 export function notifyAlertEvent(event) {
   if (!isEnabled() || !event?.message) return
-  // eslint-disable-next-line no-new
   new window.Notification('K-Growth Insights 알림', { body: event.message, tag: `alert-${event.id}` })
 }
