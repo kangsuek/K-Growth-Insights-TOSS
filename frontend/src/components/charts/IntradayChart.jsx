@@ -20,11 +20,12 @@ const formatWon = (value) => (value == null ? '-' : formatPrice(Math.round(value
 import { useContainerWidth } from '../../hooks/useContainerWidth'
 import { COLORS } from '../../constants'
 
-// 정규장 개장 시각(HH:MM). 이보다 이른 봉은 NXT 개장 전 체결이다.
+// 정규장 구간(HH:MM). 09:00보다 이른 봉은 NXT 개장 전, 15:30(종가 단일가)보다 늦은 봉은 NXT 애프터 체결이다.
 const MARKET_OPEN_TIME = '09:00'
-const PREMARKET_FILL = '#8b5cf6'
-const PREMARKET_LABEL = '#7c3aed'
-const MARKET_OPEN_LINE = '#f59e0b'
+const REGULAR_CLOSE_TIME = '15:30'
+const NXT_FILL = '#8b5cf6'
+const NXT_LABEL = '#7c3aed'
+const SESSION_LINE = '#f59e0b'
 
 /**
  * CustomTooltip 컴포넌트 - 분봉 차트 전용 툴팁
@@ -209,16 +210,20 @@ const IntradayChart = memo(function IntradayChart({
   // X축 틱 간격 계산 (약 6-8개 틱)
   const tickInterval = Math.max(1, Math.floor(chartData.length / 7))
 
-  // 개장 전(NXT 08:00~08:50) 구간과 정규장 첫 봉. X축이 time 카테고리라 실제 있는 봉의 time으로 표시한다.
-  // preFirst/preLast: 개장 전 봉의 처음·끝, openTime: 개장 전 봉 뒤에 오는 첫 정규장(09:00~) 봉.
+  // NXT 개장 전(~08:50)·애프터(15:40~20:00) 구간과 그 경계. X축이 time 카테고리라 실제 있는 봉의 time으로 표시한다.
+  // pre/after: 각 구간 봉의 처음·끝(없으면 null), openTime: 개장 전 봉 뒤에 오는 첫 정규장(09:00~) 봉,
+  // afterStart: 정규장 봉 뒤에 오는 첫 애프터(15:30 이후) 봉 — 두 시각에 세로선을 긋는다.
   const sessionMarks = useMemo(() => {
-    const pre = chartData.filter((d) => d.time < MARKET_OPEN_TIME)
-    if (pre.length === 0) return null
-    const firstRegular = chartData.find((d) => d.time >= MARKET_OPEN_TIME)
+    const span = (rows) => (rows.length ? { first: rows[0].time, last: rows[rows.length - 1].time } : null)
+    const pre = span(chartData.filter((d) => d.time < MARKET_OPEN_TIME))
+    const after = span(chartData.filter((d) => d.time > REGULAR_CLOSE_TIME))
+    if (!pre && !after) return null
+    const hasRegular = chartData.some((d) => d.time >= MARKET_OPEN_TIME && d.time <= REGULAR_CLOSE_TIME)
     return {
-      preFirst: pre[0].time,
-      preLast: pre[pre.length - 1].time,
-      openTime: firstRegular?.time ?? null,
+      pre,
+      after,
+      openTime: pre && hasRegular ? chartData.find((d) => d.time >= MARKET_OPEN_TIME)?.time ?? null : null,
+      afterStart: after && (pre || hasRegular) ? after.first : null,
     }
   }, [chartData])
 
@@ -255,21 +260,18 @@ const IntradayChart = memo(function IntradayChart({
       ticks.push(lastTime)
     }
 
-    // 개장 시각(첫 정규장 봉)은 세로선과 맞물리도록 항상 눈금에 넣는다. 너무 가까운 기존 눈금은 빼서 겹치지 않게 한다.
-    const openTime = sessionMarks?.openTime
-    if (openTime && !ticksSet.has(openTime)) {
-      const openIdx = chartData.findIndex((d) => d.time === openTime)
-      const gap = Math.max(1, Math.floor(tickInterval / 2))
-      const kept = ticks.filter((t, i) => {
-        if (i === 0 || i === ticks.length - 1) return true
-        const idx = chartData.findIndex((d) => d.time === t)
-        return Math.abs(idx - openIdx) >= gap
-      })
-      kept.push(openTime)
-      return kept.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
-    }
-
-    return ticks
+    // 구간 경계 시각(개장 시작·애프터 시작)은 세로선과 맞물리도록 항상 눈금에 넣는다.
+    // 경계·마지막 눈금에 너무 가까운 중간 눈금은 빼서 글자가 겹치지 않게 한다.
+    const marks = [sessionMarks?.openTime, sessionMarks?.afterStart].filter((t) => t && !ticksSet.has(t))
+    const indexOf = (t) => chartData.findIndex((d) => d.time === t)
+    const anchorIdx = [...marks.map(indexOf), chartData.length - 1]
+    const gap = Math.max(1, Math.floor(tickInterval / 2))
+    const kept = ticks.filter((t, i) => {
+      if (i === 0 || i === ticks.length - 1) return true
+      const idx = indexOf(t)
+      return anchorIdx.every((m) => Math.abs(idx - m) >= gap)
+    })
+    return [...kept, ...marks].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
   }, [chartData, tickInterval, sessionMarks])
 
   // 데이터 없음 상태 처리
@@ -430,23 +432,42 @@ const IntradayChart = memo(function IntradayChart({
           />
           <Tooltip {...tooltipProps} />
 
-          {/* 개장 전(NXT) 구간 음영 + 개장 시작 세로선 */}
-          {sessionMarks && (
+          {/* NXT 개장 전·애프터 구간 음영 + 개장 시작·애프터 시작 세로선 */}
+          {sessionMarks?.pre && (
             <ReferenceArea
-              x1={sessionMarks.preFirst}
-              x2={sessionMarks.preLast}
-              fill={PREMARKET_FILL}
+              x1={sessionMarks.pre.first}
+              x2={sessionMarks.pre.last}
+              fill={NXT_FILL}
               fillOpacity={0.12}
-              label={{ value: '개장 전(NXT)', position: 'insideTopLeft', fill: PREMARKET_LABEL, fontSize: 10 }}
+              label={{ value: '개장 전(NXT)', position: 'insideTopLeft', fill: NXT_LABEL, fontSize: 10 }}
+            />
+          )}
+          {sessionMarks?.after && (
+            <ReferenceArea
+              x1={sessionMarks.after.first}
+              x2={sessionMarks.after.last}
+              fill={NXT_FILL}
+              fillOpacity={0.12}
+              label={{ value: '애프터(NXT)', position: 'insideTopRight', fill: NXT_LABEL, fontSize: 10 }}
             />
           )}
           {sessionMarks?.openTime && (
             <ReferenceLine
               x={sessionMarks.openTime}
-              stroke={MARKET_OPEN_LINE}
+              stroke={SESSION_LINE}
               strokeWidth={1.5}
               strokeDasharray="4 3"
-              label={{ value: '개장 시작', position: 'insideTopRight', fill: MARKET_OPEN_LINE, fontSize: 10, fontWeight: 'bold' }}
+              // 라벨은 세로선 오른쪽(정규장 쪽)에 둔다 — 개장 전 구간이 좁을 때 '개장 전(NXT)' 라벨과 겹치지 않게.
+              label={{ value: '개장 시작', position: 'insideTopLeft', fill: SESSION_LINE, fontSize: 10, fontWeight: 'bold' }}
+            />
+          )}
+          {sessionMarks?.afterStart && (
+            <ReferenceLine
+              x={sessionMarks.afterStart}
+              stroke={SESSION_LINE}
+              strokeWidth={1.5}
+              strokeDasharray="4 3"
+              label={{ value: '애프터 시작', position: 'insideTopRight', fill: SESSION_LINE, fontSize: 10, fontWeight: 'bold' }}
             />
           )}
 
@@ -534,12 +555,12 @@ const IntradayChart = memo(function IntradayChart({
             width={AXIS_WIDTH}
           />
           <Tooltip {...tooltipProps} />
-          {sessionMarks && (
-            <ReferenceArea x1={sessionMarks.preFirst} x2={sessionMarks.preLast} fill={PREMARKET_FILL} fillOpacity={0.12} />
-          )}
-          {sessionMarks?.openTime && (
-            <ReferenceLine x={sessionMarks.openTime} stroke={MARKET_OPEN_LINE} strokeWidth={1.5} strokeDasharray="4 3" />
-          )}
+          {[sessionMarks?.pre, sessionMarks?.after].filter(Boolean).map((range) => (
+            <ReferenceArea key={range.first} x1={range.first} x2={range.last} fill={NXT_FILL} fillOpacity={0.12} />
+          ))}
+          {[sessionMarks?.openTime, sessionMarks?.afterStart].filter(Boolean).map((t) => (
+            <ReferenceLine key={t} x={t} stroke={SESSION_LINE} strokeWidth={1.5} strokeDasharray="4 3" />
+          ))}
           <Bar dataKey="volume" opacity={0.7} name="거래량" barSize={fitToWidth ? undefined : BAR_WIDTH} isAnimationActive={false}>
             {chartData.map((entry, index) => (
               <Cell key={`cell-${index}`} fill={entry.volumeColor} />

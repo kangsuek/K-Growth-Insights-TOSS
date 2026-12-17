@@ -9,11 +9,12 @@ import asyncio
 import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, time, timedelta
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from app import config
+from app import config, timeutil
 from app.services import (
     ai_prompt, alerts, collectors, comparison, insights, metrics, naver_client, premarket, repository,
 )
@@ -28,10 +29,38 @@ _intraday_collecting: set[str] = set()
 _intraday_lock = threading.Lock()
 
 
-def _start_intraday_collect(ticker: str) -> bool:
+# NXT 애프터(15:40~20:00) 동안 상세 화면이 분봉을 다시 받는 구간과, 마지막 분봉이 이만큼 지났으면 보충한다.
+AFTER_HOURS_REFRESH_START = time(15, 41)
+AFTER_HOURS_REFRESH_END = time(20, 1)
+AFTER_HOURS_STALE = timedelta(minutes=2)
+# 애프터 체결이 없는 종목(대부분의 ETF)은 마지막 분봉이 15:30에 머물러 늘 '오래됨'이라, 종목당 최소 간격을 둔다.
+AFTER_HOURS_MIN_INTERVAL = timedelta(seconds=60)
+_after_hours_last_collect: dict[str, datetime] = {}
+
+
+def _now_kst() -> datetime:
+    return datetime.now(timeutil.KST)
+
+
+def _needs_after_hours_refresh(rows: list[dict], now: datetime) -> bool:
+    """장 마감 뒤(평일 15:41~20:00) 마지막 분봉이 오래됐으면 True.
+
+    스케줄러 분봉 수집은 장중(09~15시대)에만 돌아, 그 뒤 애프터 분봉은 상세 화면을 보는 종목만
+    여기서 하나씩 보충한다(관심종목 전체 수집·알림을 애프터까지 늘리지 않기 위함).
+    """
+    if now.weekday() >= 5 or not (AFTER_HOURS_REFRESH_START <= now.time() < AFTER_HOURS_REFRESH_END):
+        return False
+    if not rows:
+        return False   # 데이터가 아예 없으면 기존 경로(auto_collect)가 수집한다
+    last = datetime.fromisoformat(rows[-1]["datetime"]).replace(tzinfo=timeutil.KST)
+    return now - last > AFTER_HOURS_STALE
+
+
+def _start_intraday_collect(ticker: str, check_alerts: bool = True) -> bool:
     """분봉 백그라운드 수집을 시작한다. 이미 수집 중이면 새로 시작하지 않는다.
 
     반환값은 "수집이 진행 중인가"이며, 새로 시작했든 이미 돌고 있든 True다.
+    check_alerts=False면 수집 뒤 목표가 알림 검사를 하지 않는다(애프터 가격으로 알림이 뜨지 않게).
     """
     with _intraday_lock:
         if ticker in _intraday_collecting:
@@ -41,7 +70,8 @@ def _start_intraday_collect(ticker: str) -> bool:
     def _run() -> None:
         try:
             collectors.collect_intraday(ticker)
-            alerts.check_price_rules_after_intraday_collect(ticker)
+            if check_alerts:
+                alerts.check_price_rules_after_intraday_collect(ticker)
         except Exception as exc:  # noqa: BLE001 - 로깅 후 상태만 해제
             logger.warning("분봉 백그라운드 수집 실패(%s): %s", ticker, exc)
         finally:
@@ -88,8 +118,17 @@ def _intraday_response(
                 r["change_pct"] = round((r["price"] - prev_close) / prev_close * 100, 2)
 
     bg_started = False
+    now = _now_kst()
     if auto_collect and (not rows or force_refresh):
         bg_started = _start_intraday_collect(ticker)
+    elif auto_collect and target_date in (None, now.date().isoformat()) \
+            and _needs_after_hours_refresh(rows, now):
+        # 애프터 보충은 조용히 돌린다 — background_collect_started를 싣지 않아 화면이 3초 폴링·'수집 중' 표시를
+        # 하지 않고, 다음 자동 갱신 때 새 분봉이 반영된다.
+        last = _after_hours_last_collect.get(ticker)
+        if last is None or now - last >= AFTER_HOURS_MIN_INTERVAL:
+            _after_hours_last_collect[ticker] = now
+            _start_intraday_collect(ticker, check_alerts=False)
 
     if not rows:
         return {
