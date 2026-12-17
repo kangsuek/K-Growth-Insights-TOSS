@@ -21,7 +21,7 @@ import { useContainerWidth } from '../../hooks/useContainerWidth'
 import { COLORS } from '../../constants'
 
 // 정규장 구간(HH:MM). 09:00보다 이른 봉은 NXT 개장 전, 15:30(종가 단일가)보다 늦은 봉은 애프터 체결이다
-// (NXT 애프터마켓과 KRX 장후 시간외 종가매매(15:40~16:00)가 섞여 있어 애프터 쪽은 'NXT'를 붙이지 않는다).
+// (KRX 장후 시간외 종가매매(15:40~16:00) 봉도 섞이지만 라벨은 개장 전과 맞춰 '애프터(NXT)'로 표시한다).
 const MARKET_OPEN_TIME = '09:00'
 const REGULAR_CLOSE_TIME = '15:30'
 const NXT_FILL = '#8b5cf6'
@@ -433,7 +433,7 @@ const IntradayChart = memo(function IntradayChart({
           />
           <Tooltip {...tooltipProps} />
 
-          {/* 개장 전(NXT)·애프터 구간 음영 + 개장 시작·애프터 시작 세로선 */}
+          {/* 개장 전(NXT)·애프터(NXT) 구간 음영 + 개장 시작·애프터 시작 세로선 */}
           {sessionMarks?.pre && (
             <ReferenceArea
               x1={sessionMarks.pre.first}
@@ -449,7 +449,7 @@ const IntradayChart = memo(function IntradayChart({
               x2={sessionMarks.after.last}
               fill={NXT_FILL}
               fillOpacity={0.12}
-              label={{ value: '애프터', position: 'insideTopRight', fill: NXT_LABEL, fontSize: 10 }}
+              label={{ value: '애프터(NXT)', position: 'insideTopRight', fill: NXT_LABEL, fontSize: 10 }}
             />
           )}
           {sessionMarks?.openTime && (
