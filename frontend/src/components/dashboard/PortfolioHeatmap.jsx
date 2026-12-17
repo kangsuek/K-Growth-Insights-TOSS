@@ -174,6 +174,24 @@ export const buildSparkPath = (prices, w, h, baseline = null) => {
 }
 
 /**
+ * 미니그래프 점마다의 분 시각(HH:MM)으로 구간 경계 인덱스를 구한다(상세 분봉 차트와 같은 규칙).
+ * - openIdx: 개장 전(09:00 이전) 점 뒤에 오는 첫 정규장(09:00~) 점 = 개장 시작
+ * - afterIdx: 정규장(09:00~15:30) 점 뒤에 오는 첫 애프터(15:30 초과) 점 = 애프터 시작
+ * 해당 구간이 없으면 null(정규장만 있는 ETF 등).
+ * @param {Array<string|null>} times - 'HH:MM' 배열(점 순서와 같음)
+ * @returns {{openIdx: number|null, afterIdx: number|null}}
+ */
+export const sparkSessionMarks = (times) => {
+  const list = Array.isArray(times) ? times : []
+  const isRegular = (t) => t != null && t >= '09:00' && t <= '15:30'
+  const hasPre = list.some((t) => t != null && t < '09:00')
+  const openIdx = hasPre ? list.findIndex((t) => t != null && t >= '09:00') : -1
+  const firstRegular = list.findIndex(isRegular)
+  const afterIdx = firstRegular >= 0 ? list.findIndex((t, i) => i > firstRegular && t != null && t > '15:30') : -1
+  return { openIdx: openIdx >= 0 ? openIdx : null, afterIdx: afterIdx >= 0 ? afterIdx : null }
+}
+
+/**
  * MACD/Signal 배열 → 히스토그램 막대 + 두 선 path(d). ETF 상세 'MACD (12, 26, 9)'
  * 카드(components/charts/MACDChart.jsx)와 같은 배색(히스토그램 양수 빨강/음수 파랑)을
  * 최종 픽셀 좌표로 직접 계산한다(스파크라인과 동일하게 <g transform>으로 배치).
@@ -217,7 +235,7 @@ const buildMacdCombo = (macdArr, signalArr, w, h) => {
  * 작으면 기존 중앙정렬 텍스트를 보여준다.
  */
 const HeatmapCell = (props) => {
-  const { x, y, width, height, name, changePct, closePrice, sessionLabel, prevClose, weeklyReturn, sparkPrices, macdSeries, isFallbackDay, isInvested } = props
+  const { x, y, width, height, name, changePct, closePrice, sessionLabel, prevClose, weeklyReturn, sparkPrices, sparkMarks, macdSeries, isFallbackDay, isInvested } = props
   // 셀마다 별도 <svg>라 좌표(x, y)가 모두 0이다 — clipPath ID는 좌표 대신 useId로 고유하게 만든다
   // (드래그 오버레이가 같은 종목 셀을 한 번 더 그려도 충돌하지 않음).
   const clipId = `hm-clip-${useId().replace(/:/g, '')}`
@@ -388,6 +406,26 @@ const HeatmapCell = (props) => {
                   opacity={0.7}
                 />
               )}
+              {/* 구간 경계 세로선(개장 시작·애프터 시작) — 셀이 작아 라벨 없이 얇은 점선만 긋는다. */}
+              {[sparkMarks?.openIdx, sparkMarks?.afterIdx]
+                .filter((idx) => idx != null && sparkPrices.length > 1)
+                .map((idx) => {
+                  const lx = (idx / (sparkPrices.length - 1)) * sparkW
+                  return (
+                    <line
+                      key={idx}
+                      data-testid="heatmap-session-line"
+                      x1={lx}
+                      x2={lx}
+                      y1={0}
+                      y2={chartH}
+                      stroke={textColor}
+                      strokeWidth={1}
+                      strokeDasharray="2,2"
+                      opacity={0.6}
+                    />
+                  )
+                })}
               <path d={spark.areaPath} fill={textColor} opacity={0.18} />
               <path
                 d={spark.linePath}
@@ -711,6 +749,10 @@ export default function PortfolioHeatmap({ etfs, batchSummary, quotes, intradayB
       const sparkPrices = hasLiveQuote && !isFallbackDay
         ? mergeLiveSparkline(intraday?.data, liveQuote)
         : (intraday?.data ?? []).map((d) => d.price)
+      // 점마다의 분 시각 — 실시간 점이 덧붙었으면(길이 +1) 그 점은 마지막 체결 시각의 분이다.
+      const sparkTimes = (intraday?.data ?? []).map((d) => d.datetime?.slice(11, 16) ?? null)
+      if (sparkPrices.length > sparkTimes.length) sparkTimes.push(liveQuote?.updated_at?.slice(11, 16) ?? null)
+      const sparkMarks = sparkSessionMarks(sparkTimes)
       // 미니그래프 기준선(전일 종가): 오늘 분봉 + 실시간 시세면 셀 등락률과 같은 KRX
       // 기준가(prev_close)를, 아니면(실시간 없음·직전 거래일 폴백) 그 분봉 세션 기준으로
       // 일봉에서 구한다.
@@ -728,6 +770,7 @@ export default function PortfolioHeatmap({ etfs, batchSummary, quotes, intradayB
         prevClose,
         weeklyReturn: weeklyReturn != null ? Number(weeklyReturn) : null,
         sparkPrices,
+        sparkMarks,
         macdSeries: summary?.weekly_macd ?? null,
         isFallbackDay,
         isInvested: !!(etf.purchase_price && etf.quantity),

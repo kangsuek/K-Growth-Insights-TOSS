@@ -155,5 +155,6 @@ V2 전체 기능(대시보드/ETF상세/포트폴리오/스캐너/비교/시뮬�
 - 대시보드 히트맵 미니그래프도 개장 전 분봉을 포함한다: 배치 분봉(`/batch-intraday`)은 premarket 캐시만 즉시 붙이고
   (`peek_premarket_bars`) 나머지는 백그라운드로 받는다(`warm_premarket`, NXT 미거래 종목은 첫 조회에서 판별해 그날 확정).
   그래프 끝점은 셀 현재가와 같은 최신 체결가(`quote.last`, 개장 전·애프터 포함)를 그 체결 분에 붙인다(`mergeLiveSparkline`)
+  미니그래프에도 개장 시작·애프터 시작 경계에 라벨 없는 세로 점선을 긋는다(`sparkSessionMarks`)
 
 설치된 데스크톱 앱에는 `./build-dmg.sh`로 다시 빌드해야 위 변경이 반영된다.

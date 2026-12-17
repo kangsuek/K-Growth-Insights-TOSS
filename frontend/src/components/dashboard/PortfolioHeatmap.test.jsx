@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { screen, fireEvent } from '@testing-library/react'
 import { renderWithProviders } from '../../test/utils'
-import PortfolioHeatmap, { buildSparkPath, sessionPrevClose, formatChangeWithArrow } from './PortfolioHeatmap'
+import PortfolioHeatmap, { buildSparkPath, sessionPrevClose, formatChangeWithArrow, sparkSessionMarks } from './PortfolioHeatmap'
 import { todayKst } from '../../utils/realtime'
 
 // jsdom은 레이아웃이 없어 컨테이너 너비가 0으로 측정된다 — 격자가 그려지도록 고정 너비를 준다.
@@ -202,5 +202,39 @@ describe('buildSparkPath / sessionPrevClose', () => {
     expect(sessionPrevClose(prices.slice(1), '2026-10-02')).toBe(100)
     expect(sessionPrevClose([], '2026-10-02')).toBeNull()
     expect(sessionPrevClose(prices, null)).toBeNull()
+  })
+})
+
+describe('미니그래프 구간 경계 세로선', () => {
+  it('개장 전 뒤 첫 정규장 점과 정규장 뒤 첫 애프터 점의 인덱스를 구한다', () => {
+    expect(sparkSessionMarks(['08:01', '08:49', '09:00', '15:30', '15:40', '19:59'])).toEqual({ openIdx: 2, afterIdx: 4 })
+    expect(sparkSessionMarks(['09:00', '12:00', '15:30'])).toEqual({ openIdx: null, afterIdx: null })   // 정규장만(ETF)
+    expect(sparkSessionMarks(['08:01', '08:49'])).toEqual({ openIdx: null, afterIdx: null })           // 개장 전만
+    expect(sparkSessionMarks(['09:00', '15:30', '16:10'])).toEqual({ openIdx: null, afterIdx: 2 })     // 애프터 실시간 점
+    expect(sparkSessionMarks([])).toEqual({ openIdx: null, afterIdx: null })
+  })
+
+  const today = todayKst()
+  const bar = (hhmm, price) => ({ datetime: `${today}T${hhmm}:00`, price })
+
+  it('개장 전·애프터 구간이 있으면 경계마다 세로 점선을 긋는다(라벨 없음)', () => {
+    const intraday = { '005930': { date: today, data: [bar('08:30', 70500), bar('09:00', 71000), bar('15:30', 70800), bar('15:40', 70900)] } }
+    renderWithProviders(<PortfolioHeatmap etfs={[etfs[0]]} batchSummary={batchSummary} intradayByTicker={intraday} />)
+    expect(screen.getAllByTestId('heatmap-session-line')).toHaveLength(2)
+  })
+
+  it('실시간 애프터 체결이 덧붙은 점에서 애프터 시작선을 긋는다', () => {
+    const intraday = { '005930': { date: today, data: [bar('09:00', 71000), bar('15:30', 70800)] } }
+    const quotes = { '005930': { last: 71200, prev_close: 70000, session: 'after', updated_at: `${today}T16:10:00+09:00` } }
+    renderWithProviders(
+      <PortfolioHeatmap etfs={[etfs[0]]} batchSummary={batchSummary} quotes={quotes} intradayByTicker={intraday} />
+    )
+    expect(screen.getAllByTestId('heatmap-session-line')).toHaveLength(1)
+  })
+
+  it('정규장만 있으면 세로선을 긋지 않는다', () => {
+    const intraday = { '005930': { date: today, data: [bar('09:00', 71000), bar('15:30', 70800)] } }
+    renderWithProviders(<PortfolioHeatmap etfs={[etfs[0]]} batchSummary={batchSummary} intradayByTicker={intraday} />)
+    expect(screen.queryByTestId('heatmap-session-line')).not.toBeInTheDocument()
   })
 })
