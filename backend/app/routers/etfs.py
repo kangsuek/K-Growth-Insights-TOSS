@@ -78,8 +78,8 @@ def _merge_premarket(
 
 def _maybe_after_hours_collect(ticker: str, rows: list[dict], now: datetime) -> None:
     """장 마감 후 오래된 분봉을 조용히 보충한다(종목당 최소 간격, 목표가 알림 검사 없음)."""
-    if not _needs_after_hours_refresh(rows, now):
-        return
+    if not _needs_after_hours_refresh(rows, now) or premarket.is_known_non_nxt(ticker):
+        return   # NXT 미거래 종목(대부분 ETF)은 애프터 분봉이 생기지 않아 다시 받을 필요가 없다
     last = _after_hours_last_collect.get(ticker)
     if last is None or now - last >= AFTER_HOURS_MIN_INTERVAL:
         _after_hours_last_collect[ticker] = now
@@ -453,11 +453,11 @@ async def get_etf_intraday(
     auto_collect: bool = Query(True),
     force_refresh: bool = Query(False),
 ):
-    # 개장 전 분봉은 토스 클라이언트(메인 이벤트 루프의 asyncio 락·스로틀)를 쓰므로 여기서 await하고,
-    # DB를 읽는 나머지 응답 구성은 기존처럼 스레드에서 돌린다.
+    # 개장 전 분봉은 토스 클라이언트(메인 이벤트 루프의 asyncio 락·스로틀)를 쓰므로 여기서 await하되,
+    # 잠깐만 기다린다(토스 지연·장애가 차트 로딩을 붙잡지 않게). DB를 읽는 나머지 응답 구성은 스레드에서 돌린다.
     premarket_rows: list[dict] = []
     if target_date is None or target_date == premarket.today_kst():
-        premarket_rows = await premarket.get_premarket_bars(ticker)
+        premarket_rows = await premarket.get_premarket_bars_within(ticker)
     return await asyncio.to_thread(
         _intraday_response, ticker, target_date, auto_collect, force_refresh, premarket_rows
     )

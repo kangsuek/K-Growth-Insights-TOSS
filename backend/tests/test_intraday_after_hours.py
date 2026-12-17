@@ -88,3 +88,10 @@ def test_batch_after_hours_collect_quietly(_setup):
     ).json()["data"]["005930"]
     assert _setup["calls"] == [("005930", False)]
     assert body["background_collect_started"] is False
+
+
+def test_after_hours_skips_known_non_nxt(_setup, monkeypatch):
+    from app.services import premarket
+    monkeypatch.setattr(premarket, "is_known_non_nxt", lambda t: t == "005930")
+    _get()
+    assert _setup["calls"] == []

@@ -49,7 +49,7 @@ def _setup(monkeypatch):
     monkeypatch.setattr(config, "TOSS_CLIENT_SECRET", "secret")
     state = {"now": _at("08:30"), "mono": 1000.0, "calls": [], "candles": CANDLES, "error": None}
     monkeypatch.setattr(premarket, "_now_kst", lambda: state["now"])
-    monkeypatch.setattr(premarket.time_mod, "monotonic", lambda: state["mono"])
+    monkeypatch.setattr(premarket, "_mono", lambda: state["mono"])
 
     async def fake_get(path, params=None):
         state["calls"].append(params)
@@ -241,3 +241,28 @@ def test_batch_shows_today_premarket_before_open(_setup):
     ).json()["data"]["005930"]
     assert body["date"] == TODAY
     assert body["count"] == 3
+
+
+async def test_detail_wait_is_bounded_and_fetch_finishes_in_background(_setup, monkeypatch):
+    import asyncio
+    release = asyncio.Event()
+
+    async def slow_get(path, params=None):
+        await release.wait()
+        return {"result": {"candles": CANDLES}}
+
+    monkeypatch.setattr(premarket.toss_client, "get", slow_get)
+    assert await premarket.get_premarket_bars_within("005930", timeout=0.05) == []   # 기다리지 않고 캐시(없음)
+    release.set()
+    await asyncio.gather(*premarket._pending)
+    assert len(premarket.peek_premarket_bars("005930")) == 3                       # 조회는 마저 끝나 캐시에 남음
+
+
+async def test_is_known_non_nxt(_setup):
+    assert premarket.is_known_non_nxt("069500") is False          # 조회 전
+    _setup["candles"] = [_candle("2026-12-16", "15:30", 99)]
+    await premarket.get_premarket_bars("069500")
+    assert premarket.is_known_non_nxt("069500") is True
+    _setup["candles"] = CANDLES
+    await premarket.get_premarket_bars("005930")
+    assert premarket.is_known_non_nxt("005930") is False
