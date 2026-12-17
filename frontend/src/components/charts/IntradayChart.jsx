@@ -10,6 +10,7 @@ import {
   ResponsiveContainer,
   Cell,
   ReferenceLine,
+  ReferenceArea,
 } from 'recharts'
 import { formatPrice, formatVolume, getPriceChangeColorHex } from '../../utils/format'
 
@@ -18,6 +19,12 @@ import { formatPrice, formatVolume, getPriceChangeColorHex } from '../../utils/f
 const formatWon = (value) => (value == null ? '-' : formatPrice(Math.round(value)))
 import { useContainerWidth } from '../../hooks/useContainerWidth'
 import { COLORS } from '../../constants'
+
+// 정규장 개장 시각(HH:MM). 이보다 이른 봉은 NXT 개장 전 체결이다.
+const MARKET_OPEN_TIME = '09:00'
+const PREMARKET_FILL = '#8b5cf6'
+const PREMARKET_LABEL = '#7c3aed'
+const MARKET_OPEN_LINE = '#f59e0b'
 
 /**
  * CustomTooltip 컴포넌트 - 분봉 차트 전용 툴팁
@@ -202,6 +209,19 @@ const IntradayChart = memo(function IntradayChart({
   // X축 틱 간격 계산 (약 6-8개 틱)
   const tickInterval = Math.max(1, Math.floor(chartData.length / 7))
 
+  // 개장 전(NXT 08:00~08:50) 구간과 정규장 첫 봉. X축이 time 카테고리라 실제 있는 봉의 time으로 표시한다.
+  // preFirst/preLast: 개장 전 봉의 처음·끝, openTime: 개장 전 봉 뒤에 오는 첫 정규장(09:00~) 봉.
+  const sessionMarks = useMemo(() => {
+    const pre = chartData.filter((d) => d.time < MARKET_OPEN_TIME)
+    if (pre.length === 0) return null
+    const firstRegular = chartData.find((d) => d.time >= MARKET_OPEN_TIME)
+    return {
+      preFirst: pre[0].time,
+      preLast: pre[pre.length - 1].time,
+      openTime: firstRegular?.time ?? null,
+    }
+  }, [chartData])
+
   // X축 틱 배열 생성 (첫 번째와 마지막 시간 포함, 중복 제거)
   const xAxisTicks = useMemo(() => {
     if (!chartData || chartData.length === 0) return []
@@ -234,9 +254,23 @@ const IntradayChart = memo(function IntradayChart({
     if (lastTime && !ticksSet.has(lastTime)) {
       ticks.push(lastTime)
     }
-    
+
+    // 개장 시각(첫 정규장 봉)은 세로선과 맞물리도록 항상 눈금에 넣는다. 너무 가까운 기존 눈금은 빼서 겹치지 않게 한다.
+    const openTime = sessionMarks?.openTime
+    if (openTime && !ticksSet.has(openTime)) {
+      const openIdx = chartData.findIndex((d) => d.time === openTime)
+      const gap = Math.max(1, Math.floor(tickInterval / 2))
+      const kept = ticks.filter((t, i) => {
+        if (i === 0 || i === ticks.length - 1) return true
+        const idx = chartData.findIndex((d) => d.time === t)
+        return Math.abs(idx - openIdx) >= gap
+      })
+      kept.push(openTime)
+      return kept.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    }
+
     return ticks
-  }, [chartData, tickInterval])
+  }, [chartData, tickInterval, sessionMarks])
 
   // 데이터 없음 상태 처리
   if (!chartData || chartData.length === 0) {
@@ -396,6 +430,26 @@ const IntradayChart = memo(function IntradayChart({
           />
           <Tooltip {...tooltipProps} />
 
+          {/* 개장 전(NXT) 구간 음영 + 개장 시작 세로선 */}
+          {sessionMarks && (
+            <ReferenceArea
+              x1={sessionMarks.preFirst}
+              x2={sessionMarks.preLast}
+              fill={PREMARKET_FILL}
+              fillOpacity={0.12}
+              label={{ value: '개장 전(NXT)', position: 'insideTopLeft', fill: PREMARKET_LABEL, fontSize: 10 }}
+            />
+          )}
+          {sessionMarks?.openTime && (
+            <ReferenceLine
+              x={sessionMarks.openTime}
+              stroke={MARKET_OPEN_LINE}
+              strokeWidth={1.5}
+              strokeDasharray="4 3"
+              label={{ value: '개장 시작', position: 'insideTopRight', fill: MARKET_OPEN_LINE, fontSize: 10, fontWeight: 'bold' }}
+            />
+          )}
+
           {/* 분봉 캔들스틱 (분마다 시·고·저·종가, 양봉=빨강/음봉=파랑) */}
           <Bar dataKey="high_price" shape={renderCandlestick} isAnimationActive={false} legendType="none" />
 
@@ -480,6 +534,12 @@ const IntradayChart = memo(function IntradayChart({
             width={AXIS_WIDTH}
           />
           <Tooltip {...tooltipProps} />
+          {sessionMarks && (
+            <ReferenceArea x1={sessionMarks.preFirst} x2={sessionMarks.preLast} fill={PREMARKET_FILL} fillOpacity={0.12} />
+          )}
+          {sessionMarks?.openTime && (
+            <ReferenceLine x={sessionMarks.openTime} stroke={MARKET_OPEN_LINE} strokeWidth={1.5} strokeDasharray="4 3" />
+          )}
           <Bar dataKey="volume" opacity={0.7} name="거래량" barSize={fitToWidth ? undefined : BAR_WIDTH} isAnimationActive={false}>
             {chartData.map((entry, index) => (
               <Cell key={`cell-${index}`} fill={entry.volumeColor} />

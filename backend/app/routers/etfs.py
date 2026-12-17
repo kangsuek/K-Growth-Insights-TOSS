@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -14,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from app import config
 from app.services import (
-    ai_prompt, alerts, collectors, comparison, insights, metrics, naver_client, repository,
+    ai_prompt, alerts, collectors, comparison, insights, metrics, naver_client, premarket, repository,
 )
 
 logger = logging.getLogger(__name__)
@@ -52,15 +53,31 @@ def _start_intraday_collect(ticker: str) -> bool:
 
 
 def _intraday_response(
-    ticker: str, target_date: str | None, auto_collect: bool, force_refresh: bool
+    ticker: str,
+    target_date: str | None,
+    auto_collect: bool,
+    force_refresh: bool,
+    premarket_rows: list[dict] | None = None,
 ) -> dict:
     """프론트 계약(ETFWeeklyReport)과 동일한 분봉 응답을 구성한다.
 
     당일 분봉이 없으면 repository가 가장 최근 거래일로 폴백하므로, 직전 거래일
     데이터가 그대로 표시된다. 데이터가 아예 없거나 force_refresh면 백그라운드
     수집을 트리거하고 background_collect_started 플래그를 실어 보낸다.
+
+    premarket_rows(오늘 NXT 개장 전 분봉, premarket 모듈)가 있으면 오늘 분봉 앞에 붙인다.
+    오늘 정규장 분봉이 아직 없으면(09:00 전) 직전 거래일 폴백 대신 오늘 개장 전 분봉만 돌려준다.
     """
     actual_date, rows = repository.get_intraday_dated(ticker, target_date)
+    premarket_count = 0
+    if premarket_rows:
+        pre_date = premarket_rows[0]["datetime"][:10]
+        if actual_date == pre_date:
+            rows = [dict(r) for r in premarket_rows] + rows
+            premarket_count = len(premarket_rows)
+        elif actual_date is None or actual_date < pre_date:
+            actual_date, rows = pre_date, [dict(r) for r in premarket_rows]
+            premarket_count = len(premarket_rows)
 
     # 전일 종가 대비 변동(전일비·상승률)을 계산해 막대 색상·툴팁·% 축에 쓰이게 한다.
     prev_close = repository.close_before(ticker, actual_date) if actual_date else None
@@ -99,6 +116,7 @@ def _intraday_response(
         "count": len(rows),
         "first_time": first_time,
         "last_time": last_time,
+        "premarket_count": premarket_count,
     }
     if bg_started:
         response["background_collect_started"] = True
@@ -365,13 +383,20 @@ def get_etf_trading_flow(
 
 
 @router.get("/{ticker}/intraday")
-def get_etf_intraday(
+async def get_etf_intraday(
     ticker: str,
     target_date: str | None = Query(None),
     auto_collect: bool = Query(True),
     force_refresh: bool = Query(False),
 ):
-    return _intraday_response(ticker, target_date, auto_collect, force_refresh)
+    # 개장 전 분봉은 토스 클라이언트(메인 이벤트 루프의 asyncio 락·스로틀)를 쓰므로 여기서 await하고,
+    # DB를 읽는 나머지 응답 구성은 기존처럼 스레드에서 돌린다.
+    premarket_rows: list[dict] = []
+    if target_date is None or target_date == premarket.today_kst():
+        premarket_rows = await premarket.get_premarket_bars(ticker)
+    return await asyncio.to_thread(
+        _intraday_response, ticker, target_date, auto_collect, force_refresh, premarket_rows
+    )
 
 
 def _fetch_live_changes(codes: list[str]) -> dict[str, float]:

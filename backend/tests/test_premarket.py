@@ -1,0 +1,176 @@
+"""NXT 개장 전 1분봉(premarket)과 상세 분봉 응답 병합 테스트.
+
+토스 REST는 호출하지 않는다 — toss_client.get을 가짜로 바꾸고 시각을 고정한다.
+"""
+from datetime import datetime
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import config
+from app.database import get_connection
+from app.main import app
+from app.services import premarket
+
+TODAY = "2026-12-17"   # 목요일
+client = TestClient(app)
+
+
+def _at(hhmm: str, day: str = TODAY) -> datetime:
+    return datetime.fromisoformat(f"{day}T{hhmm}:00+09:00")
+
+
+def _candle(day: str, hhmm: str, close: float, volume: int = 10) -> dict:
+    return {
+        "timestamp": f"{day}T{hhmm}:00.000+09:00",
+        "openPrice": str(close - 1), "highPrice": str(close + 1),
+        "lowPrice": str(close - 2), "closePrice": str(close),
+        "volume": str(volume), "currency": "KRW",
+    }
+
+
+# 토스는 최신순으로 준다: 오늘 08:5x 채움 봉 + 프리마켓 봉 + 전날 애프터 봉.
+CANDLES = [
+    _candle(TODAY, "08:52", 105, 0),
+    _candle(TODAY, "08:50", 105, 0),
+    _candle(TODAY, "08:49", 105),
+    _candle(TODAY, "08:01", 102),
+    _candle(TODAY, "08:00", 101),
+    _candle("2026-12-16", "19:59", 99),
+]
+
+
+@pytest.fixture(autouse=True)
+def _setup(monkeypatch):
+    premarket._cache.clear()
+    premarket._locks.clear()
+    monkeypatch.setattr(config, "TOSS_CLIENT_ID", "id")
+    monkeypatch.setattr(config, "TOSS_CLIENT_SECRET", "secret")
+    state = {"now": _at("08:30"), "mono": 1000.0, "calls": [], "candles": CANDLES, "error": None}
+    monkeypatch.setattr(premarket, "_now_kst", lambda: state["now"])
+    monkeypatch.setattr(premarket.time_mod, "monotonic", lambda: state["mono"])
+
+    async def fake_get(path, params=None):
+        state["calls"].append(params)
+        if state["error"]:
+            raise state["error"]
+        return {"result": {"candles": state["candles"]}}
+
+    monkeypatch.setattr(premarket.toss_client, "get", fake_get)
+    return state
+
+
+async def test_filters_premarket_window_and_sorts(_setup):
+    bars = await premarket.get_premarket_bars("005930")
+    assert [b["datetime"] for b in bars] == [
+        f"{TODAY}T08:00:00", f"{TODAY}T08:01:00", f"{TODAY}T08:49:00",
+    ]
+    assert bars[0] == {
+        "datetime": f"{TODAY}T08:00:00", "open_price": 100.0, "high_price": 102.0,
+        "low_price": 99.0, "price": 101.0, "volume": 10,
+    }
+    # 개장 전에는 지금 시각 기준으로 요청한다.
+    assert _setup["calls"][0]["before"] == _at("08:30").isoformat()
+
+
+async def test_cache_refreshes_before_open_and_finalizes_after_open(_setup):
+    await premarket.get_premarket_bars("005930")
+    await premarket.get_premarket_bars("005930")
+    assert len(_setup["calls"]) == 1                 # 30초 안에는 캐시
+
+    _setup["mono"] += premarket.REFRESH_SECONDS
+    await premarket.get_premarket_bars("005930")
+    assert len(_setup["calls"]) == 2                 # 개장 전에는 30초마다 다시 받음
+
+    _setup["now"] = _at("10:00")
+    _setup["mono"] += premarket.REFRESH_SECONDS
+    await premarket.get_premarket_bars("005930")
+    assert _setup["calls"][2]["before"] == _at("09:00").isoformat()   # 09:00 이전 봉만
+    _setup["mono"] += 3600
+    await premarket.get_premarket_bars("005930")
+    assert len(_setup["calls"]) == 3                 # 09:00 이후 한 번 받으면 그날은 확정
+
+
+async def test_empty_result_is_cached_for_non_nxt_symbols(_setup):
+    _setup["candles"] = [_candle("2026-12-16", "15:30", 99)]   # ETF: 오늘 개장 전 봉 없음
+    _setup["now"] = _at("09:30")
+    assert await premarket.get_premarket_bars("069500") == []
+    _setup["mono"] += 3600
+    assert await premarket.get_premarket_bars("069500") == []
+    assert len(_setup["calls"]) == 1
+
+
+async def test_skips_request_when_not_applicable(_setup, monkeypatch):
+    _setup["now"] = _at("07:59")
+    assert await premarket.get_premarket_bars("005930") == []
+    _setup["now"] = _at("08:30", "2026-12-19")                # 토요일
+    assert await premarket.get_premarket_bars("005930") == []
+    _setup["now"] = _at("08:30")
+    assert await premarket.get_premarket_bars("../x") == []   # 잘못된 티커
+    monkeypatch.setattr(config, "TOSS_CLIENT_ID", None)
+    assert await premarket.get_premarket_bars("005930") == []
+    assert _setup["calls"] == []
+
+
+async def test_error_returns_empty_and_is_not_finalized(_setup):
+    _setup["now"] = _at("10:00")
+    _setup["error"] = premarket.TossAuthError("키 없음")
+    assert await premarket.get_premarket_bars("005930") == []
+    _setup["error"] = None
+    _setup["mono"] += premarket.REFRESH_SECONDS
+    assert len(await premarket.get_premarket_bars("005930")) == 3   # 실패는 확정하지 않고 다시 받음
+
+
+def _seed_prices_and_intraday(with_today_regular: bool):
+    with get_connection() as conn:
+        conn.execute(
+            "INSERT INTO stocks (ticker, name, type) VALUES ('005930', '삼성전자', 'STOCK')"
+        )
+        conn.execute(
+            """INSERT INTO prices (ticker, date, open_price, high_price, low_price,
+               close_price, volume, change_pct)
+               VALUES ('005930', '2026-12-16', 100, 100, 100, 100, 1000, 0)"""
+        )
+        days = [("2026-12-16", "15:30", 100)]
+        if with_today_regular:
+            days += [(TODAY, "09:00", 106), (TODAY, "09:01", 107)]
+        for day, hhmm, price in days:
+            conn.execute(
+                """INSERT INTO intraday_prices (ticker, datetime, open_price, high_price,
+                   low_price, price, volume) VALUES ('005930', ?, ?, ?, ?, ?, 500)""",
+                (f"{day}T{hhmm}:00", price, price, price, price),
+            )
+
+
+def test_endpoint_prepends_premarket_to_today_regular_bars(_setup):
+    _setup["now"] = _at("09:05")
+    _seed_prices_and_intraday(with_today_regular=True)
+    body = client.get("/api/etfs/005930/intraday", params={"auto_collect": False}).json()
+    assert body["date"] == TODAY
+    assert body["premarket_count"] == 3
+    assert [r["datetime"][11:16] for r in body["data"]] == ["08:00", "08:01", "08:49", "09:00", "09:01"]
+    assert body["first_time"] == "08:00"
+    # 개장 전 봉도 전일 종가(100) 대비로 계산한다.
+    assert body["data"][0]["change_amount"] == 1.0
+    assert body["data"][0]["change_pct"] == 1.0
+
+
+def test_endpoint_shows_today_premarket_instead_of_previous_day_before_open(_setup):
+    _setup["now"] = _at("08:30")
+    _seed_prices_and_intraday(with_today_regular=False)
+    body = client.get("/api/etfs/005930/intraday", params={"auto_collect": False}).json()
+    assert body["date"] == TODAY                      # 직전 거래일 폴백 대신 오늘
+    assert body["premarket_count"] == 3
+    assert body["count"] == 3
+    assert body["data"][-1]["change_pct"] == 5.0
+
+
+def test_endpoint_past_target_date_does_not_fetch_premarket(_setup):
+    _seed_prices_and_intraday(with_today_regular=True)
+    body = client.get(
+        "/api/etfs/005930/intraday",
+        params={"target_date": "2026-12-16", "auto_collect": False},
+    ).json()
+    assert body["date"] == "2026-12-16"
+    assert body["premarket_count"] == 0
+    assert _setup["calls"] == []

@@ -242,6 +242,13 @@ export default function ETFDetail() {
     const timeInMinutes = now.getHours() * 60 + now.getMinutes()
     return day >= 1 && day <= 5 && timeInMinutes >= 540 && timeInMinutes <= 940
   })
+  // NXT 개장 전(평일 08:00~08:59) 여부 — 이 구간에도 분봉(개장 전 봉)을 갱신하고 진행 중인 막대를 그린다.
+  const [isPreMarket, setIsPreMarket] = useState(() => {
+    const now = new Date()
+    const day = now.getDay()
+    const timeInMinutes = now.getHours() * 60 + now.getMinutes()
+    return day >= 1 && day <= 5 && timeInMinutes >= 480 && timeInMinutes < 540
+  })
 
   useEffect(() => {
     const checkMarketHours = () => {
@@ -249,6 +256,7 @@ export default function ETFDetail() {
       const day = now.getDay()
       const timeInMinutes = now.getHours() * 60 + now.getMinutes()
       setIsMarketHours(day >= 1 && day <= 5 && timeInMinutes >= 540 && timeInMinutes <= 940)
+      setIsPreMarket(day >= 1 && day <= 5 && timeInMinutes >= 480 && timeInMinutes < 540)
     }
     const interval = setInterval(checkMarketHours, 60_000) // 1분마다 재확인
     return () => clearInterval(interval)
@@ -279,7 +287,7 @@ export default function ETFDetail() {
       return response.data
     },
     enabled: !!ticker && !!etf,
-    staleTime: isMarketHours ? 10 * 1000 : CACHE_STALE_TIME_FAST, // 장중: 10초, 장외: 30초
+    staleTime: isMarketHours || isPreMarket ? 10 * 1000 : CACHE_STALE_TIME_FAST, // 장중·개장 전: 10초, 장외: 30초
     // 장중 주기 갱신은 아래 페이지 공통 자동 갱신 effect가 담당한다(중복 요청 방지).
     refetchInterval: (query) => {
       if (query.state.data?.background_collect_started) return 3000   // 수집 중: 3초 (장중/장외 무관)
@@ -297,16 +305,16 @@ export default function ETFDetail() {
   }, [refetchIntraday])
 
   // 상세 페이지 자동 갱신: 설정한 주기마다 화면 데이터만 다시 읽고 토스트로 알린다.
-  // 분봉은 장중에만 의미가 있어 장외에는 갱신 대상에서 뺀다.
+  // 분봉은 장중·개장 전(NXT)에만 의미가 있어 그 밖에는 갱신 대상에서 뺀다.
   useEffect(() => {
-    const keys = isMarketHours
+    const keys = isMarketHours || isPreMarket
       ? DETAIL_AUTO_REFRESH_QUERY_KEYS
       : DETAIL_AUTO_REFRESH_QUERY_KEYS.filter((key) => key !== 'intraday')
     const interval = setInterval(() => {
       autoRefreshDetail(queryClient, toast, keys, ticker)
     }, settings.autoRefresh.interval)
     return () => clearInterval(interval)
-  }, [settings.autoRefresh.interval, isMarketHours, queryClient, toast, ticker])
+  }, [settings.autoRefresh.interval, isMarketHours, isPreMarket, queryClient, toast, ticker])
 
   // 새로고침 아이콘 회전 조건: 요청 중이거나 백그라운드 수집이 진행 중일 때.
   // 강제 새로고침 시 백엔드가 즉시 응답하고 수집은 백그라운드에서 계속되므로,
@@ -457,13 +465,17 @@ export default function ETFDetail() {
     const base = intradayData?.data || []
     // 오늘 체결 시세일 때만, 그리고 분봉이 오늘 것일 때만 병합한다 — 직전 거래일 분봉으로
     // 폴백된 차트 끝에 오늘 막대가 붙거나, 전일 체결값이 오늘 막대로 섞이지 않게.
-    if (!isMarketHours || !isLiveToday(liveQuote) || isIntradayFallbackDay) return base
+    if (!(isMarketHours || isPreMarket) || !isLiveToday(liveQuote) || isIntradayFallbackDay) return base
 
-    // 정규장(09:00~15:30) 체결가로만 막대를 만든다 — NXT 애프터 체결이나 15:31 이후 분이
-    // 오늘의 가격 흐름에 붙지 않게.
-    const price = regularLast(liveQuote)
+    // 장중에는 정규장(09:00~15:30) 체결가로만 막대를 만든다 — NXT 애프터 체결이나 15:31 이후 분이
+    // 오늘의 가격 흐름에 붙지 않게. 개장 전(08:00~08:49)에는 NXT 프리마켓 체결가(session 'pre')로 만든다.
+    // 09:00이 되면 분이 바뀌어 막대가 새로 시작하므로 개장 전 가격이 정규장 막대에 섞이지 않는다.
     const minute = nowKstMinuteIso()
-    if (price == null || minute.slice(11, 16) > '15:30') return base
+    const hhmm = minute.slice(11, 16)
+    const price = hhmm < '09:00'
+      ? (liveQuote.session === 'pre' && hhmm >= '08:00' && hhmm < '08:50' ? liveQuote.last : null)
+      : regularLast(liveQuote)
+    if (price == null || hhmm > '15:30') return base
     let bar = liveMinuteBarRef.current
     if (bar.ticker !== ticker || bar.minute !== minute) {
       bar = { ticker, minute, open: price, high: price, low: price, close: price }
@@ -501,7 +513,7 @@ export default function ETFDetail() {
         change_pct: changePct,
       },
     ]
-  }, [intradayData?.data, isMarketHours, liveQuote, isIntradayFallbackDay, intradayBaseClose, ticker])
+  }, [intradayData?.data, isMarketHours, isPreMarket, liveQuote, isIntradayFallbackDay, intradayBaseClose, ticker])
 
   // 일봉 차트(캔들·RSI·MACD)용 시세: 오늘 봉을 실시간 시세로 갱신한다. 선택한 기간이
   // 오늘까지 포함할 때만 오늘 봉을 새로 붙인다(과거 기간 조회 중엔 끼어들지 않게).
