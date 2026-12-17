@@ -44,6 +44,7 @@ CANDLES = [
 def _setup(monkeypatch):
     premarket._cache.clear()
     premarket._locks.clear()
+    premarket._warm_task = None
     monkeypatch.setattr(config, "TOSS_CLIENT_ID", "id")
     monkeypatch.setattr(config, "TOSS_CLIENT_SECRET", "secret")
     state = {"now": _at("08:30"), "mono": 1000.0, "calls": [], "candles": CANDLES, "error": None}
@@ -174,3 +175,69 @@ def test_endpoint_past_target_date_does_not_fetch_premarket(_setup):
     assert body["date"] == "2026-12-16"
     assert body["premarket_count"] == 0
     assert _setup["calls"] == []
+
+
+async def test_non_nxt_symbol_is_finalized_empty_before_open(_setup):
+    # ETF처럼 애프터 체결이 없어 직전 거래일 최신 봉이 15:30 → 개장 전이라도 그날은 확정
+    _setup["candles"] = [_candle("2026-12-16", "15:30", 99), _candle("2026-12-16", "15:29", 98)]
+    assert await premarket.get_premarket_bars("069500") == []
+    _setup["mono"] += 3600
+    assert await premarket.get_premarket_bars("069500") == []
+    assert len(_setup["calls"]) == 1
+
+
+async def test_nxt_symbol_without_trades_yet_is_not_finalized(_setup):
+    # NXT 종목은 전날 애프터(~20:00) 봉이 있어, 오늘 봉이 아직 없어도 확정하지 않고 다시 받는다
+    _setup["now"] = _at("08:00")
+    _setup["candles"] = [_candle("2026-12-16", "20:00", 99)]
+    assert await premarket.get_premarket_bars("005930") == []
+    _setup["mono"] += premarket.REFRESH_SECONDS
+    await premarket.get_premarket_bars("005930")
+    assert len(_setup["calls"]) == 2
+
+
+async def test_peek_reads_cache_only_and_warm_fills_it(_setup):
+    assert premarket.peek_premarket_bars("005930") == []
+    assert _setup["calls"] == []                            # peek은 토스를 부르지 않는다
+    premarket.warm_premarket(["005930", "000660", "005930"])
+    await premarket._warm_task
+    assert [c["symbol"] for c in _setup["calls"]] == ["005930", "000660"]
+    assert len(premarket.peek_premarket_bars("005930")) == 3
+    premarket.warm_premarket(["005930", "000660"])         # 아직 신선하면 다시 받지 않는다
+    assert premarket._warm_task.done()
+    assert len(_setup["calls"]) == 2
+
+
+def _seed_batch_ticker():
+    _seed_prices_and_intraday(with_today_regular=True)
+    premarket._cache["005930"] = {
+        "date": TODAY, "fetched_at": 0, "final": True,
+        "bars": [premarket._to_row(c) for c in reversed(CANDLES[2:5])],
+    }
+
+
+def test_batch_prepends_cached_premarket(_setup):
+    _setup["now"] = _at("09:05")
+    _seed_batch_ticker()
+    body = client.post(
+        "/api/etfs/batch-intraday", json={"tickers": ["005930"], "auto_collect": False},
+        headers={"X-Requested-With": "XMLHttpRequest"},
+    ).json()["data"]["005930"]
+    assert body["date"] == TODAY
+    assert [r["datetime"][11:16] for r in body["data"]] == ["08:00", "08:01", "08:49", "09:00", "09:01"]
+    assert set(body["data"][0]) == {"datetime", "price"}    # 배치 행 모양에 맞춤
+
+
+def test_batch_shows_today_premarket_before_open(_setup):
+    _setup["now"] = _at("08:55")
+    _seed_prices_and_intraday(with_today_regular=False)
+    premarket._cache["005930"] = {
+        "date": TODAY, "fetched_at": 1000.0, "final": False,
+        "bars": [premarket._to_row(c) for c in reversed(CANDLES[2:5])],
+    }
+    body = client.post(
+        "/api/etfs/batch-intraday", json={"tickers": ["005930"], "auto_collect": False},
+        headers={"X-Requested-With": "XMLHttpRequest"},
+    ).json()["data"]["005930"]
+    assert body["date"] == TODAY
+    assert body["count"] == 3

@@ -79,3 +79,12 @@ def test_no_after_hours_collect_on_weekend_or_fresh_bars_or_past_date(_setup):
     _setup["now"] = _at("17:00")
     _get(auto_collect=False)
     assert _setup["calls"] == []
+
+
+def test_batch_after_hours_collect_quietly(_setup):
+    body = client.post(
+        "/api/etfs/batch-intraday", json={"tickers": ["005930"]},
+        headers={"X-Requested-With": "XMLHttpRequest"},
+    ).json()["data"]["005930"]
+    assert _setup["calls"] == [("005930", False)]
+    assert body["background_collect_started"] is False

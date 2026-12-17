@@ -143,15 +143,16 @@ export function liveWeeklyReturn(weeklyReturn, latestRow, quote) {
 }
 
 /**
- * 분봉 가격 배열(스파크라인)의 끝을 실시간 정규장 체결가로 이어 붙인다.
- * 정규장 그래프라 NXT 개장 전·애프터 가격은 붙이지 않는다(regular_last 기준).
+ * 분봉 가격 배열(스파크라인)의 끝을 실시간 최신 체결가로 이어 붙인다(대시보드 히트맵 미니그래프).
+ * 히트맵 셀의 현재가(quote.last)와 끝점이 같도록 정규장뿐 아니라 NXT 개장 전·애프터 체결가도
+ * 그 체결 분 자리에 붙인다(분봉도 개장 전·애프터 구간을 포함한다).
  *
- * 분봉 이력은 스케줄러가 1분 주기로 수집하므로, 그 사이 분이 바뀌면 마지막 분봉은 이미
- * 지난 분의 값이다. 그때도 끝점을 덮어쓰면 직전 분 종가가 사라지므로 마지막 체결 시각
- * (quote.updated_at, KST)의 분과 비교한다:
+ * 분봉 이력은 1분 주기로 수집하므로, 그 사이 분이 바뀌면 마지막 분봉은 이미 지난 분의 값이다.
+ * 그때도 끝점을 덮어쓰면 직전 분 종가가 사라지므로 마지막 체결 시각(quote.updated_at, KST)의 분과 비교한다:
  * - 마지막 분봉과 같은 분(또는 datetime 없음) → 끝점을 현재가로 교체
  * - 마지막 체결이 더 나중 분 → 현재가를 새 점으로 덧붙임
- * 현재 시각이 아니라 체결 시각을 쓰므로 장 마감 뒤에는 같은 종가가 덧붙지 않는다.
+ * - 마지막 체결이 더 이른 분(분봉이 더 새로움, 예: 09:00 분봉이 들어왔는데 시세는 아직 개장 전 체결) → 그대로
+ * 현재 시각이 아니라 체결 시각을 쓰므로 장 마감 뒤에는 같은 가격이 덧붙지 않는다.
  * 오늘 체결 시세가 아니면 분봉 가격을 그대로 돌려준다.
  *
  * @param {Array} bars - [{datetime: 'YYYY-MM-DDTHH:MM:SS', price}] 오래된→최신
@@ -160,18 +161,16 @@ export function liveWeeklyReturn(weeklyReturn, latestRow, quote) {
  */
 export function mergeLiveSparkline(bars, quote) {
   const prices = (Array.isArray(bars) ? bars : []).map((b) => b.price)
-  const last = regularLast(quote)
-  if (last == null) return prices
+  if (!isLiveToday(quote) || quote.last == null) return prices
+  const last = quote.last
   if (prices.length === 0) return [last]
 
   const lastBarMinute = bars[bars.length - 1]?.datetime?.slice(0, 16)
-  // 마지막 체결이 애프터면 그 시각이 아니라 정규장 마지막 분(15:30)에 둔다.
-  const tradeMinute = quote.session === 'after'
-    ? `${quote.updated_at.slice(0, 10)}T15:30`
-    : quote.updated_at.slice(0, 16)
-  if (!lastBarMinute || tradeMinute <= lastBarMinute) {
+  const tradeMinute = quote.updated_at.slice(0, 16)
+  if (!lastBarMinute || tradeMinute === lastBarMinute) {
     return [...prices.slice(0, -1), last]
   }
+  if (tradeMinute < lastBarMinute) return prices
   return [...prices, last]
 }
 

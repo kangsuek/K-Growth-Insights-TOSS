@@ -193,10 +193,18 @@ describe('realtime 헬퍼', () => {
       expect(liveWeeklyReturn(10, todayRow, pre)).toBe(10)
     })
 
-    it('스파크라인은 정규장 체결가만 15:30 자리에 붙인다', () => {
-      const bars = [{ datetime: '2026-10-02T15:29:00', price: 1835 }, { datetime: '2026-10-02T15:30:00', price: 1838 }]
-      expect(mergeLiveSparkline(bars, after)).toEqual([1835, 1840])
-      expect(mergeLiveSparkline(bars, pre)).toEqual([1835, 1838])
+    it('스파크라인 끝점은 개장 전·애프터도 최신 체결가를 그 체결 분에 붙인다(셀 현재가와 같게)', () => {
+      const regular = [{ datetime: '2026-10-02T15:29:00', price: 1835 }, { datetime: '2026-10-02T15:30:00', price: 1838 }]
+      // 애프터 체결(16:10)이 마지막 분봉(15:30)보다 나중 → 새 점
+      expect(mergeLiveSparkline(regular, after)).toEqual([1835, 1838, 1900])
+      // 애프터 분봉이 같은 분까지 들어와 있으면 그 점을 최신가로 교체
+      const withAfter = [...regular, { datetime: '2026-10-02T16:10:00', price: 1890 }]
+      expect(mergeLiveSparkline(withAfter, after)).toEqual([1835, 1838, 1900])
+      // 개장 전: 개장 전 분봉 끝에 이어 붙인다
+      const preBars = [{ datetime: '2026-10-02T08:29:00', price: 1890 }]
+      expect(mergeLiveSparkline(preBars, pre)).toEqual([1890, 1900])
+      // 분봉이 체결보다 새로우면(09:00 분봉 vs 개장 전 체결) 건드리지 않는다
+      expect(mergeLiveSparkline(regular, pre)).toEqual([1835, 1838])
     })
   })
 })

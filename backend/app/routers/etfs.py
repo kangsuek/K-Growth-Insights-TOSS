@@ -56,6 +56,36 @@ def _needs_after_hours_refresh(rows: list[dict], now: datetime) -> bool:
     return now - last > AFTER_HOURS_STALE
 
 
+def _merge_premarket(
+    actual_date: str | None, rows: list[dict], premarket_rows: list[dict] | None
+) -> tuple[str | None, list[dict], int]:
+    """오늘 NXT 개장 전 분봉을 분봉 목록에 합친다 → (날짜, 행, 개장 전 봉 수).
+
+    오늘 분봉이 있으면 앞에 붙이고, 오늘 정규장 분봉이 아직 없으면(09:00 전) 직전 거래일 폴백 대신
+    오늘 개장 전 분봉만 쓴다. premarket_rows의 열은 rows에 맞춘다(배치는 datetime·price만).
+    """
+    if not premarket_rows:
+        return actual_date, rows, 0
+    pre_date = premarket_rows[0]["datetime"][:10]
+    keys = list(rows[0].keys()) if rows else list(premarket_rows[0].keys())
+    pre = [{k: r.get(k) for k in keys} for r in premarket_rows]
+    if actual_date == pre_date:
+        return actual_date, pre + rows, len(pre)
+    if actual_date is None or actual_date < pre_date:
+        return pre_date, pre, len(pre)
+    return actual_date, rows, 0
+
+
+def _maybe_after_hours_collect(ticker: str, rows: list[dict], now: datetime) -> None:
+    """장 마감 후 오래된 분봉을 조용히 보충한다(종목당 최소 간격, 목표가 알림 검사 없음)."""
+    if not _needs_after_hours_refresh(rows, now):
+        return
+    last = _after_hours_last_collect.get(ticker)
+    if last is None or now - last >= AFTER_HOURS_MIN_INTERVAL:
+        _after_hours_last_collect[ticker] = now
+        _start_intraday_collect(ticker, check_alerts=False)
+
+
 def _start_intraday_collect(ticker: str, check_alerts: bool = True) -> bool:
     """분봉 백그라운드 수집을 시작한다. 이미 수집 중이면 새로 시작하지 않는다.
 
@@ -99,15 +129,7 @@ def _intraday_response(
     오늘 정규장 분봉이 아직 없으면(09:00 전) 직전 거래일 폴백 대신 오늘 개장 전 분봉만 돌려준다.
     """
     actual_date, rows = repository.get_intraday_dated(ticker, target_date)
-    premarket_count = 0
-    if premarket_rows:
-        pre_date = premarket_rows[0]["datetime"][:10]
-        if actual_date == pre_date:
-            rows = [dict(r) for r in premarket_rows] + rows
-            premarket_count = len(premarket_rows)
-        elif actual_date is None or actual_date < pre_date:
-            actual_date, rows = pre_date, [dict(r) for r in premarket_rows]
-            premarket_count = len(premarket_rows)
+    actual_date, rows, premarket_count = _merge_premarket(actual_date, rows, premarket_rows)
 
     # 전일 종가 대비 변동(전일비·상승률)을 계산해 막대 색상·툴팁·% 축에 쓰이게 한다.
     prev_close = repository.close_before(ticker, actual_date) if actual_date else None
@@ -121,14 +143,10 @@ def _intraday_response(
     now = _now_kst()
     if auto_collect and (not rows or force_refresh):
         bg_started = _start_intraday_collect(ticker)
-    elif auto_collect and target_date in (None, now.date().isoformat()) \
-            and _needs_after_hours_refresh(rows, now):
+    elif auto_collect and target_date in (None, now.date().isoformat()):
         # 애프터 보충은 조용히 돌린다 — background_collect_started를 싣지 않아 화면이 3초 폴링·'수집 중' 표시를
         # 하지 않고, 다음 자동 갱신 때 새 분봉이 반영된다.
-        last = _after_hours_last_collect.get(ticker)
-        if last is None or now - last >= AFTER_HOURS_MIN_INTERVAL:
-            _after_hours_last_collect[ticker] = now
-            _start_intraday_collect(ticker, check_alerts=False)
+        _maybe_after_hours_collect(ticker, rows, now)
 
     if not rows:
         return {
@@ -272,23 +290,30 @@ class BatchIntradayRequest(BaseModel):
 
 
 @router.post("/batch-intraday")
-def batch_intraday(req: BatchIntradayRequest):
+async def batch_intraday(req: BatchIntradayRequest):
     """대시보드 히트맵 스파크라인용 여러 종목 당일 분봉 배치 조회.
 
     이미 스케줄러가 추적 종목 전체의 분봉을 주기 수집하므로(intraday_collect 잡),
     데이터가 없는 종목(신규 등록 등)만 골라 백그라운드 수집을 트리거한다.
+    오늘 NXT 개장 전 분봉은 캐시에 있는 것만 붙이고(premarket.peek), 응답 뒤 나머지를 백그라운드로 받아
+    다음 갱신부터 보이게 한다. 장 마감 후에는 오래된 종목의 애프터 분봉을 조용히 보충한다.
     """
-    result = repository.get_intraday_dated_batch(req.tickers)
+    result = await asyncio.to_thread(repository.get_intraday_dated_batch, req.tickers)
+    now = _now_kst()
     out: dict[str, dict] = {}
     for ticker in req.tickers:
         day, rows = result.get(ticker, (None, []))
+        day, rows, _ = _merge_premarket(day, rows, premarket.peek_premarket_bars(ticker))
         bg_started = _start_intraday_collect(ticker) if (req.auto_collect and not rows) else False
+        if req.auto_collect and rows:
+            _maybe_after_hours_collect(ticker, rows, now)
         out[ticker] = {
             "date": day,
             "data": rows,
             "count": len(rows),
             "background_collect_started": bg_started,
         }
+    premarket.warm_premarket(req.tickers)
     return {"data": out}
 
 
