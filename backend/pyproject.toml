@@ -11,7 +11,7 @@ dependencies = [
     "python-dotenv>=1.0",
     "apscheduler>=3.10",
     # 토스 실시간 WS 클라이언트(services/realtime.py). uvicorn[standard]에도 딸려 오지만 직접 쓰므로 명시한다.
-    "websockets>=13.0",
+    "websockets>=14.0",
     # 키가 손상된 eMudhra 루트를 뺀 CA 번들(PYSEC-2026-4320). httpx가 토스·네이버 TLS 검증에 쓴다.
     "certifi>=2026.10.19",
 ]
