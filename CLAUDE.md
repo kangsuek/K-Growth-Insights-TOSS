@@ -73,6 +73,8 @@ cd frontend && npm run dev                            # Vite 개발 서버(:5173
 ./sync-desktop-db.sh --to-app                        # 개발 환경 DB → 데스크톱 앱 DB (앱 종료 후)
 ```
 
+CI: `.github/workflows/ci.yml`이 push(main)·PR마다 백엔드 pytest와 프론트엔드 eslint·vitest를 돌린다(Python 3.13, Node 22).
+
 백엔드+프론트엔드를 한 번에 띄우려면 루트의 `./run.sh`(종료는 `./stop.sh`)를 쓴다.
 
 모바일(휴대폰)에서도 쓰려면 Tailscale로 중계한다: `tailscale serve --bg 5173`(한 번만, 재부팅 후에도 유지,
