@@ -220,6 +220,19 @@ export function tradeSession(date) {
 }
 
 /**
+ * 상세 화면이 분봉을 자주 갱신할 시간대인지: 평일 08:00~20:00(KST, 20:00대 1분 포함).
+ * NXT 개장 전(08:00~) + 정규장 + 장 마감 뒤 애프터(~20:00)를 합친 구간이다. 공휴일은 고려하지 않는다.
+ * @param {Date} [now]
+ * @returns {boolean}
+ */
+export function isIntradayRefreshWindow(now = new Date()) {
+  const { weekday, seconds } = kstClock(now)
+  if (['Sat', 'Sun'].includes(weekday)) return false
+  const minutes = Math.floor(seconds / 60)
+  return minutes >= 8 * 60 && minutes <= 20 * 60
+}
+
+/**
  * 지금(KST)이 NXT 정규장 밖 거래 시간대인지: 평일 08:00~09:00이면 'pre', 15:30:59 뒤~20:00 전이면
  * 'after', 그 밖(정규장·밤 20:00~아침 08:00·주말)은 null. 공휴일은 고려하지 않는다.
  * @param {Date} [now]

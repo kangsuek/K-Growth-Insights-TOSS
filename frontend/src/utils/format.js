@@ -76,17 +76,6 @@ export const getPriceChangeColorHex = (value) => {
 }
 
 /**
- * 금액을 억 원 단위로 포맷팅
- * @param {number} value - 금액 (원)
- * @returns {string} - 포맷팅된 문자열
- */
-export const formatBillionWon = (value) => {
-  if (value === null || value === undefined || isNaN(value)) return '-'
-  const billions = value / 100000000
-  return `${billions.toLocaleString('ko-KR', { minimumFractionDigits: 0, maximumFractionDigits: 1 })}억`
-}
-
-/**
  * 순매수/순매도 포맷팅
  * @param {number} value - 순매수 금액 (원)
  * @returns {string} - 포맷팅된 문자열 (순매수 +XX억 / 순매도 -XX억)

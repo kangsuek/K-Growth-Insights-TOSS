@@ -34,38 +34,6 @@ export function sampleData(data, maxPoints = MAX_CHART_POINTS) {
 }
 
 /**
- * 차트 렌더링 성능 측정 유틸리티
- *
- * @param {string} label - 측정할 작업의 라벨
- * @param {Function} fn - 실행할 함수
- * @returns {*} - 함수의 반환값
- */
-export function measureChartPerformance(label, fn) {
-  // Performance measurement disabled in production
-  if (import.meta.env.PROD || import.meta.env.MODE === 'production') {
-    return fn()
-  }
-
-  const start = performance.now()
-  try {
-    const result = fn()
-    const duration = performance.now() - start
-
-    if (duration > 500) {
-      console.warn(`[Chart Performance] ⚠️ ${label} took longer than 500ms: ${duration.toFixed(2)}ms`)
-    } else {
-      console.log(`[Chart Performance] ${label}: ${duration.toFixed(2)}ms`)
-    }
-
-    return result
-  } catch (error) {
-    const duration = performance.now() - start
-    console.error(`[Chart Performance] ❌ ${label} failed after ${duration.toFixed(2)}ms`)
-    throw error
-  }
-}
-
-/**
  * 데이터 검증 유틸리티
  * 차트 데이터의 유효성을 검증하고 문제가 있으면 에러 메시지 반환
  *
@@ -100,24 +68,4 @@ export function validateChartData(data, requiredFields = []) {
   }
 
   return { isValid: true, error: null }
-}
-
-/**
- * 차트 높이 계산 유틸리티
- * 화면 크기에 따라 적절한 차트 높이 반환
- *
- * @param {number} width - 화면 너비
- * @returns {number} - 차트 높이 (px)
- */
-export function getResponsiveChartHeight(width) {
-  if (width < 768) {
-    // 모바일
-    return 250
-  } else if (width < 1024) {
-    // 태블릿
-    return 350
-  } else {
-    // 데스크톱
-    return 450
-  }
 }

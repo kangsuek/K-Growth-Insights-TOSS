@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { server } from '../test/mocks/server'
 import { http, HttpResponse } from 'msw'
-import { etfApi, newsApi, dataApi, healthApi, realtimeWsBase } from './api'
+import { etfApi, newsApi, dataApi, realtimeWsBase } from './api'
 
 describe('API Services', () => {
 
@@ -154,21 +154,6 @@ describe('API Services', () => {
       )
 
       const response = await dataApi.getSchedulerStatus()
-      expect(response.data).toEqual(mockData)
-    })
-  })
-
-  describe('healthApi', () => {
-    it('check - 헬스 체크를 수행한다', async () => {
-      const mockData = { status: 'ok' }
-
-      server.use(
-        http.get('http://localhost:8000/api/health', () => {
-          return HttpResponse.json(mockData)
-        })
-      )
-
-      const response = await healthApi.check()
       expect(response.data).toEqual(mockData)
     })
   })

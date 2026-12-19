@@ -1,9 +1,7 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import {
   sampleData,
-  measureChartPerformance,
   validateChartData,
-  getResponsiveChartHeight
 } from './chartUtils'
 
 describe('chartUtils', () => {
@@ -63,82 +61,6 @@ describe('chartUtils', () => {
       expect(sampled.length).toBeLessThanOrEqual(51)
       expect(sampled[0]).toEqual({ date: '2025-0', value: 0 })
       expect(sampled[sampled.length - 1]).toEqual({ date: '2025-499', value: 4990 })
-    })
-  })
-
-  describe('measureChartPerformance', () => {
-    let consoleLogSpy
-    let consoleWarnSpy
-    const originalEnv = process.env.NODE_ENV
-
-    beforeEach(() => {
-      consoleLogSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
-      consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    })
-
-    afterEach(() => {
-      consoleLogSpy.mockRestore()
-      consoleWarnSpy.mockRestore()
-      process.env.NODE_ENV = originalEnv
-    })
-
-    it('함수의 반환값을 그대로 반환한다', () => {
-      const fn = () => 'test result'
-      const result = measureChartPerformance('Test', fn)
-
-      expect(result).toBe('test result')
-    })
-
-    it('개발 환경에서 성능을 측정한다', () => {
-      process.env.NODE_ENV = 'development'
-
-      const fn = () => 'test'
-      measureChartPerformance('Test Label', fn)
-
-      expect(consoleLogSpy).toHaveBeenCalledWith(
-        expect.stringContaining('[Chart Performance] Test Label:')
-      )
-    })
-
-    it('프로덕션 환경에서는 성능 측정을 하지 않는다', () => {
-      // 구현이 import.meta.env.PROD를 보므로 vi.stubEnv로 스텁한다.
-      vi.stubEnv('PROD', true)
-
-      const fn = () => 'test'
-      const result = measureChartPerformance('Test Label', fn)
-
-      expect(result).toBe('test')
-      expect(consoleLogSpy).not.toHaveBeenCalled()
-      vi.unstubAllEnvs()
-    })
-
-    it('500ms 이상 걸리면 경고를 출력한다', () => {
-      process.env.NODE_ENV = 'development'
-
-      const slowFn = () => {
-        // 성능 측정을 위해 의도적으로 느린 함수
-        const start = Date.now()
-        while (Date.now() - start < 600) {
-          // 600ms 대기
-        }
-        return 'done'
-      }
-
-      measureChartPerformance('Slow Operation', slowFn)
-
-      expect(consoleWarnSpy).toHaveBeenCalledWith(
-        expect.stringContaining('[Chart Performance] ⚠️ Slow Operation took longer than 500ms')
-      )
-    })
-
-    it('에러가 발생해도 전파된다', () => {
-      process.env.NODE_ENV = 'development'
-
-      const errorFn = () => {
-        throw new Error('Test error')
-      }
-
-      expect(() => measureChartPerformance('Error Test', errorFn)).toThrow('Test error')
     })
   })
 
@@ -206,43 +128,6 @@ describe('chartUtils', () => {
 
       // 첫 번째 객체만 검증하므로 통과
       expect(result.isValid).toBe(true)
-    })
-  })
-
-  describe('getResponsiveChartHeight', () => {
-    it('모바일 화면(< 768px)에서는 250px을 반환한다', () => {
-      expect(getResponsiveChartHeight(320)).toBe(250)
-      expect(getResponsiveChartHeight(480)).toBe(250)
-      expect(getResponsiveChartHeight(767)).toBe(250)
-    })
-
-    it('태블릿 화면(768px ~ 1023px)에서는 350px을 반환한다', () => {
-      expect(getResponsiveChartHeight(768)).toBe(350)
-      expect(getResponsiveChartHeight(900)).toBe(350)
-      expect(getResponsiveChartHeight(1023)).toBe(350)
-    })
-
-    it('데스크톱 화면(>= 1024px)에서는 450px을 반환한다', () => {
-      expect(getResponsiveChartHeight(1024)).toBe(450)
-      expect(getResponsiveChartHeight(1440)).toBe(450)
-      expect(getResponsiveChartHeight(1920)).toBe(450)
-    })
-
-    it('경계값을 올바르게 처리한다', () => {
-      expect(getResponsiveChartHeight(767)).toBe(250) // 모바일
-      expect(getResponsiveChartHeight(768)).toBe(350) // 태블릿
-      expect(getResponsiveChartHeight(1023)).toBe(350) // 태블릿
-      expect(getResponsiveChartHeight(1024)).toBe(450) // 데스크톱
-    })
-
-    it('0 또는 음수 입력도 처리한다', () => {
-      expect(getResponsiveChartHeight(0)).toBe(250)
-      expect(getResponsiveChartHeight(-100)).toBe(250)
-    })
-
-    it('매우 큰 화면도 처리한다', () => {
-      expect(getResponsiveChartHeight(4000)).toBe(450)
-      expect(getResponsiveChartHeight(10000)).toBe(450)
     })
   })
 })

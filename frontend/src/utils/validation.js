@@ -54,20 +54,3 @@ export function validateDateRange(startDate, endDate) {
 
   return { isValid: true }
 }
-
-/**
- * 날짜 문자열 형식 검증
- * 
- * @param {string} dateString - 검증할 날짜 문자열 (YYYY-MM-DD 형식)
- * @returns {boolean} 유효한 날짜 형식인지 여부
- */
-export function isValidDateFormat(dateString) {
-  if (!dateString) return false
-  
-  const regex = /^\d{4}-\d{2}-\d{2}$/
-  if (!regex.test(dateString)) return false
-  
-  const date = parseISO(dateString)
-  return !isNaN(date.getTime())
-}
-
