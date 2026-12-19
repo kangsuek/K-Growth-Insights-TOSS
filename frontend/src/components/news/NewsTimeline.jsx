@@ -113,7 +113,7 @@ const NewsTimeline = ({ ticker, newsData, isLoading, error }) => {
   const { data: fallbackData, isLoading: fallbackLoading, error: fallbackError } = useQuery({
     queryKey: ['news', ticker, limit],
     queryFn: async () => {
-      const response = await newsApi.getByTicker(ticker, { days: 7, limit, analyze: true })
+      const response = await newsApi.getByTicker(ticker, { limit })
       return response.data
     },
     staleTime: 5 * 60 * 1000, // 5분

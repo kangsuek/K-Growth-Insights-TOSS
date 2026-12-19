@@ -196,11 +196,6 @@ export const MAX_DATE_RANGE_DAYS = 365
 export const MIN_SEARCH_LENGTH = 2
 
 /**
- * 기본 조회 기간 (일)
- */
-export const DEFAULT_DATE_RANGE_DAYS = 7
-
-/**
  * 비교 페이지 최대 종목 선택 수
  * - Comparison.jsx, TickerSelector.jsx에서 공통 사용 (한 곳만 수정하면 반영)
  */
@@ -283,16 +278,6 @@ export const CACHE_STALE_TIME_SLOW = 60 * 1000 // 1분
  * 백엔드 CACHE_TTL_STATUS와 일치
  */
 export const CACHE_STALE_TIME_STATUS = 10 * 1000 // 10초
-
-/**
- * 통계 정보 캐시 TTL (1분 = 60초)
- *
- * 적용 대상:
- * - /api/data/stats (전체 통계)
- *
- * 백엔드 CACHE_TTL_STATS와 일치
- */
-export const CACHE_STALE_TIME_STATS = 60 * 1000 // 1분
 
 /**
  * 가비지 컬렉션 시간 (메모리 유지 시간)

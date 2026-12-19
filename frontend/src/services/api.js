@@ -203,18 +203,12 @@ export const etfApi = {
 
 // News API 서비스
 export const newsApi = {
-  // 종목별 뉴스 조회 (분석 결과 포함)
+  // 종목별 뉴스 조회 (최신순 limit건)
   getByTicker: (ticker, params = {}) => {
-    const { startDate, endDate, days, limit, analyze = true } = params
+    const { limit } = params
     return api.get(`/news/${ticker}`, {
       timeout: NORMAL_API_TIMEOUT,
-      params: {
-        start_date: startDate,
-        end_date: endDate,
-        days,
-        limit,
-        analyze
-      }
+      params: { limit }
     })
   },
 }
@@ -260,11 +254,6 @@ export const dataApi = {
 
   // 전체 데이터 수집 진행률 조회 (빠른 조회)
   getCollectProgress: () => api.get('/data/collect-progress', { timeout: FAST_API_TIMEOUT }),
-}
-
-// Health Check API
-export const healthApi = {
-  check: () => api.get('/health', { timeout: FAST_API_TIMEOUT }),
 }
 
 // Settings API 서비스

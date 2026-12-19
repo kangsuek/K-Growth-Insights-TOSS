@@ -27,7 +27,7 @@ import json
 import logging
 import random
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 
 import websockets
 
@@ -51,7 +51,7 @@ MAX_MINUTE_PAGES = 3
 INDEX_SYMBOLS = ("KOSPI", "KOSDAQ")
 MARKET_INDICATOR_POLL_SECONDS = 3
 
-KST = timezone(timedelta(hours=9))
+KST = timeutil.KST
 
 
 def _load_watchlist_symbols() -> set[str]:

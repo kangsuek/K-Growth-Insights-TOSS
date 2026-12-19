@@ -60,7 +60,7 @@ def _strategy_from_return(return_pct: float | None) -> str:
     return "비중축소"
 
 
-def _strategy_comment(short_ret, medium_ret, volatility, trading_flow_desc) -> str:
+def _strategy_comment(short_ret, volatility, trading_flow_desc) -> str:
     comments = []
     if short_ret is not None:
         if short_ret > 5:
@@ -95,7 +95,7 @@ def _analyze_strategy(returns, volatility, trading_flow_desc) -> dict:
         "medium_term": medium_term,
         "long_term": long_term,
         "recommendation": recommendation,
-        "comment": _strategy_comment(returns.get("1w"), returns.get("1m"), volatility, trading_flow_desc),
+        "comment": _strategy_comment(returns.get("1w"), volatility, trading_flow_desc),
     }
 
 

@@ -8,6 +8,7 @@ import {
   mergeLiveSparkline,
   quoteSessionLabel,
   regularLast,
+  isIntradayRefreshWindow,
 } from './realtime'
 
 // 2026-10-02 10:30:15 KST (= 01:30:15 UTC)
@@ -205,6 +206,20 @@ describe('realtime 헬퍼', () => {
       expect(mergeLiveSparkline(preBars, pre)).toEqual([1890, 1900])
       // 분봉이 체결보다 새로우면(09:00 분봉 vs 개장 전 체결) 건드리지 않는다
       expect(mergeLiveSparkline(regular, pre)).toEqual([1835, 1838])
+    })
+  })
+
+  describe('isIntradayRefreshWindow', () => {
+    const kst = (iso) => new Date(`${iso}+09:00`)
+    it('평일 08:00~20:00(KST)만 참이다', () => {
+      expect(isIntradayRefreshWindow(kst('2026-10-02T07:59:59'))).toBe(false)
+      expect(isIntradayRefreshWindow(kst('2026-10-02T08:00:00'))).toBe(true)
+      expect(isIntradayRefreshWindow(kst('2026-10-02T12:00:00'))).toBe(true)
+      expect(isIntradayRefreshWindow(kst('2026-10-02T20:00:59'))).toBe(true)
+      expect(isIntradayRefreshWindow(kst('2026-10-02T20:01:00'))).toBe(false)
+    })
+    it('주말은 거짓이다', () => {
+      expect(isIntradayRefreshWindow(kst('2026-10-03T12:00:00'))).toBe(false)
     })
   })
 })

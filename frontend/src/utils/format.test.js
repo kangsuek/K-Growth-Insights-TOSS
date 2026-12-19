@@ -6,7 +6,6 @@ import {
   formatPercent,
   getPriceChangeColor,
   getPriceChangeColorHex,
-  formatBillionWon,
   formatNetBuying,
   getNetBuyingColor,
 } from './format'
@@ -198,45 +197,6 @@ describe('getPriceChangeColorHex', () => {
 
   it('NaN 값을 처리한다', () => {
     expect(getPriceChangeColorHex(NaN)).toBe('#6b7280')
-  })
-})
-
-describe('formatBillionWon', () => {
-  it('원 단위를 억 원 단위로 변환한다', () => {
-    expect(formatBillionWon(100000000000)).toBe('1,000억')
-    expect(formatBillionWon(50000000000)).toBe('500억')
-    expect(formatBillionWon(25000000000)).toBe('250억')
-  })
-
-  it('소수점을 올바르게 처리한다', () => {
-    expect(formatBillionWon(123456789000)).toBe('1,234.6억')
-    expect(formatBillionWon(15000000000)).toBe('150억')
-  })
-
-  it('음수를 올바르게 처리한다', () => {
-    expect(formatBillionWon(-100000000000)).toBe('-1,000억')
-    expect(formatBillionWon(-50000000000)).toBe('-500억')
-  })
-
-  it('0을 올바르게 처리한다', () => {
-    expect(formatBillionWon(0)).toBe('0억')
-  })
-
-  it('null 값을 처리한다', () => {
-    expect(formatBillionWon(null)).toBe('-')
-  })
-
-  it('undefined 값을 처리한다', () => {
-    expect(formatBillionWon(undefined)).toBe('-')
-  })
-
-  it('NaN 값을 처리한다', () => {
-    expect(formatBillionWon(NaN)).toBe('-')
-  })
-
-  it('1억 미만의 작은 금액을 처리한다', () => {
-    expect(formatBillionWon(10000000)).toBe('0.1억')
-    expect(formatBillionWon(50000000)).toBe('0.5억')
   })
 })
 
