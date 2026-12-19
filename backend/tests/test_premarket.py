@@ -236,6 +236,18 @@ async def test_today_final_bars_are_stored_and_reused_after_restart(_setup):
     assert len(_setup["calls"]) == 1
 
 
+async def test_restored_empty_today_is_not_treated_as_non_nxt(_setup):
+    # 개장 전 체결만 없는 NXT 종목(전날 애프터 봉은 있음)이 0개로 저장된 뒤 앱을 다시 켜도
+    # NXT 미거래로 보지 않아 애프터 보충 수집이 빠지지 않아야 한다.
+    _setup["now"] = _at("10:00")
+    _setup["candles"] = [_candle("2026-12-16", "19:59", 99)]
+    assert await premarket.get_premarket_bars("488280") == []
+    premarket._cache.clear()
+    assert await premarket.get_premarket_bars("488280") == []
+    assert len(_setup["calls"]) == 1
+    assert premarket.is_known_non_nxt("488280") is False
+
+
 async def test_today_before_open_is_not_stored(_setup):
     _setup["now"] = _at("08:30")
     await premarket.get_premarket_bars("005930")

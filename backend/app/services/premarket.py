@@ -177,9 +177,11 @@ async def _get_today(ticker: str, now: datetime) -> list[dict]:
             # 앱을 다시 켠 경우 등: 오늘 이미 확정해 저장한 값이 있으면 토스를 부르지 않는다.
             stored = (await _load_stored([(ticker, today)])).get((ticker, today))
             if stored is not None:
+                # 저장분만으로는 NXT 미거래인지 알 수 없다(개장 전 체결만 없는 NXT 종목도 0개로 저장된다) —
+                # non_nxt로 두면 그 종목의 애프터 보충 수집이 빠지므로 보수적으로 False로 둔다.
                 _cache[ticker] = {
                     "date": today, "fetched_at": _mono(), "bars": stored, "final": True,
-                    "non_nxt": not stored,
+                    "non_nxt": False,
                 }
                 return list(stored)
         try:
