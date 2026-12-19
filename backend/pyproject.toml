@@ -16,6 +16,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
+    # Starlette TestClient가 httpx 대신 httpx2를 쓰도록(httpx 사용 시 StarletteDeprecationWarning). 앱 코드는 httpx 유지.
+    "httpx2>=2.18",
     "pytest>=8.0",
     "pytest-asyncio>=0.23",
     "respx>=0.21",
