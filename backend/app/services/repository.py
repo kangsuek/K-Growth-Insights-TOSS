@@ -120,8 +120,8 @@ def get_stock_full(ticker: str) -> dict | None:
 
 def delete_stock(ticker: str) -> dict:
     """종목 + 관련 수집 데이터 전체 삭제(cascade). 삭제 건수 반환."""
-    tables = ["prices", "trading_flow", "intraday_prices", "news",
-              "stock_fundamentals", "etf_fundamentals", "etf_holdings",
+    tables = ["prices", "trading_flow", "intraday_prices", "premarket_prices", "premarket_days",
+              "news", "stock_fundamentals", "etf_fundamentals", "etf_holdings",
               "stock_transactions"]
     deleted: dict[str, int] = {}
     with get_connection() as conn:
@@ -316,6 +316,39 @@ def get_trading_flow_batch(tickers: list[str], days: int) -> dict[str, list[dict
     return out
 
 
+def _resolve_intraday_day(conn, ticker: str, target_date: str | None) -> str | None:
+    """get_intraday_dated의 날짜 결정 규칙(target_date 우선, 없으면 그 이전 가장 최근 거래일)."""
+    if target_date:
+        has_data = conn.execute(
+            "SELECT 1 FROM intraday_prices "
+            "WHERE ticker = ? AND substr(datetime, 1, 10) = ? LIMIT 1",
+            (ticker, target_date),
+        ).fetchone()
+        if has_data:
+            day = target_date
+        else:
+            fallback = conn.execute(
+                "SELECT MAX(substr(datetime, 1, 10)) AS d FROM intraday_prices "
+                "WHERE ticker = ? AND substr(datetime, 1, 10) < ?",
+                (ticker, target_date),
+            ).fetchone()
+            day = fallback["d"] if fallback else None
+    else:
+        latest = conn.execute(
+            "SELECT MAX(substr(datetime, 1, 10)) AS d FROM intraday_prices "
+            "WHERE ticker = ?",
+            (ticker,),
+        ).fetchone()
+        day = latest["d"] if latest else None
+    return day
+
+
+def intraday_date(ticker: str, target_date: str | None = None) -> str | None:
+    """get_intraday_dated가 돌려줄 날짜만 구한다(분봉 행은 읽지 않음)."""
+    with get_connection() as conn:
+        return _resolve_intraday_day(conn, ticker, target_date)
+
+
 def get_intraday_dated(
     ticker: str, target_date: str | None = None
 ) -> tuple[str | None, list[dict]]:
@@ -328,28 +361,7 @@ def get_intraday_dated(
     표기할 수 있게 한다.
     """
     with get_connection() as conn:
-        if target_date:
-            has_data = conn.execute(
-                "SELECT 1 FROM intraday_prices "
-                "WHERE ticker = ? AND substr(datetime, 1, 10) = ? LIMIT 1",
-                (ticker, target_date),
-            ).fetchone()
-            if has_data:
-                day = target_date
-            else:
-                fallback = conn.execute(
-                    "SELECT MAX(substr(datetime, 1, 10)) AS d FROM intraday_prices "
-                    "WHERE ticker = ? AND substr(datetime, 1, 10) < ?",
-                    (ticker, target_date),
-                ).fetchone()
-                day = fallback["d"] if fallback else None
-        else:
-            latest = conn.execute(
-                "SELECT MAX(substr(datetime, 1, 10)) AS d FROM intraday_prices "
-                "WHERE ticker = ?",
-                (ticker,),
-            ).fetchone()
-            day = latest["d"] if latest else None
+        day = _resolve_intraday_day(conn, ticker, target_date)
         if not day:
             return None, []
         rows = conn.execute(
@@ -362,6 +374,51 @@ def get_intraday_dated(
             (ticker, day),
         ).fetchall()
     return day, [dict(r) for r in rows]
+
+
+_PREMARKET_COLS = "datetime, open_price, high_price, low_price, price, volume"
+
+
+def get_premarket_days(pairs: list[tuple[str, str]]) -> dict[tuple[str, str], list[dict]]:
+    """확정된 (종목, 날짜)의 개장 전 분봉을 시간순으로 반환한다. 아직 조회 전(미확정)인 쌍은 결과에 없다."""
+    out: dict[tuple[str, str], list[dict]] = {}
+    if not pairs:
+        return out
+    with get_connection() as conn:
+        for ticker, day in dict.fromkeys(pairs):
+            done = conn.execute(
+                "SELECT bar_count FROM premarket_days WHERE ticker = ? AND date = ?", (ticker, day)
+            ).fetchone()
+            if done is None:
+                continue
+            rows = conn.execute(
+                f"SELECT {_PREMARKET_COLS} FROM premarket_prices "
+                "WHERE ticker = ? AND substr(datetime, 1, 10) = ? ORDER BY datetime ASC",
+                (ticker, day),
+            ).fetchall() if done["bar_count"] else []
+            out[(ticker, day)] = [dict(r) for r in rows]
+    return out
+
+
+def save_premarket_day(ticker: str, day: str, bars: list[dict]) -> None:
+    """그날 개장 전 분봉을 저장하고 확정 표시한다(빈 목록이면 '체결 없음'으로 확정)."""
+    with get_connection() as conn:
+        conn.execute(
+            "DELETE FROM premarket_prices WHERE ticker = ? AND substr(datetime, 1, 10) = ?", (ticker, day)
+        )
+        conn.executemany(
+            "INSERT INTO premarket_prices (ticker, datetime, open_price, high_price, low_price, price, volume) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [
+                (ticker, b["datetime"], b["open_price"], b["high_price"], b["low_price"], b["price"], b["volume"])
+                for b in bars
+            ],
+        )
+        conn.execute(
+            "INSERT INTO premarket_days (ticker, date, bar_count) VALUES (?, ?, ?) "
+            "ON CONFLICT(ticker, date) DO UPDATE SET bar_count = excluded.bar_count",
+            (ticker, day, len(bars)),
+        )
 
 
 def get_intraday_dated_batch(
@@ -604,7 +661,7 @@ def reset_collected_data() -> dict:
     화면의 '데이터베이스 크기'가 그대로라 삭제가 안 된 것처럼 보인다.
     """
     tables = [
-        "prices", "trading_flow", "intraday_prices", "news",
+        "prices", "trading_flow", "intraday_prices", "premarket_prices", "premarket_days", "news",
         "stock_fundamentals", "etf_fundamentals", "etf_holdings",
     ]
     deleted: dict[str, int] = {}

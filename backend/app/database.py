@@ -65,6 +65,28 @@ CREATE TABLE IF NOT EXISTS intraday_prices (
     PRIMARY KEY (ticker, datetime)
 );
 
+-- NXT 개장 전(08:00~08:49) 1분봉: 토스 캔들. 정규장 분봉(intraday_prices)과 분리해 둔다 —
+-- 목표가 알림·종목 발굴 지표는 intraday_prices에 정규장 봉만 있다고 보고 계산하기 때문이다.
+CREATE TABLE IF NOT EXISTS premarket_prices (
+    ticker      TEXT NOT NULL,
+    datetime    TEXT NOT NULL,
+    open_price  REAL,
+    high_price  REAL,
+    low_price   REAL,
+    price       REAL,
+    volume      INTEGER,
+    PRIMARY KEY (ticker, datetime)
+);
+
+-- 개장 전 분봉 조회가 끝난(확정된) 종목·날짜. bar_count=0이면 그날 개장 전 체결이 없었다(NXT 미거래 등) —
+-- 지난 날짜를 열 때마다 토스를 다시 부르지 않게 한다.
+CREATE TABLE IF NOT EXISTS premarket_days (
+    ticker      TEXT NOT NULL,
+    date        TEXT NOT NULL,
+    bar_count   INTEGER NOT NULL,
+    PRIMARY KEY (ticker, date)
+);
+
 -- 주식 요약 펀더멘털: 종목당 최신 스냅샷 1건 (히스토리 시계열 아님)
 CREATE TABLE IF NOT EXISTS stock_fundamentals (
     ticker         TEXT PRIMARY KEY,

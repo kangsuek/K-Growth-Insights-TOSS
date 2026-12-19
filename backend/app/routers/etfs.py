@@ -77,20 +77,22 @@ def _merge_premarket(
 
 
 def _maybe_after_hours_collect(ticker: str, rows: list[dict], now: datetime) -> None:
-    """장 마감 후 오래된 분봉을 조용히 보충한다(종목당 최소 간격, 목표가 알림 검사 없음)."""
+    """장 마감 후 오래된 분봉을 조용히 보충한다(종목당 최소 간격).
+
+    보충 뒤 목표가 알림도 검사한다 — 장 전·애프터(NXT) 가격에도 알림을 받는다(실시간 체결 알림과 같은 기준).
+    """
     if not _needs_after_hours_refresh(rows, now) or premarket.is_known_non_nxt(ticker):
         return   # NXT 미거래 종목(대부분 ETF)은 애프터 분봉이 생기지 않아 다시 받을 필요가 없다
     last = _after_hours_last_collect.get(ticker)
     if last is None or now - last >= AFTER_HOURS_MIN_INTERVAL:
         _after_hours_last_collect[ticker] = now
-        _start_intraday_collect(ticker, check_alerts=False)
+        _start_intraday_collect(ticker)
 
 
-def _start_intraday_collect(ticker: str, check_alerts: bool = True) -> bool:
+def _start_intraday_collect(ticker: str) -> bool:
     """분봉 백그라운드 수집을 시작한다. 이미 수집 중이면 새로 시작하지 않는다.
 
     반환값은 "수집이 진행 중인가"이며, 새로 시작했든 이미 돌고 있든 True다.
-    check_alerts=False면 수집 뒤 목표가 알림 검사를 하지 않는다(애프터 가격으로 알림이 뜨지 않게).
     """
     with _intraday_lock:
         if ticker in _intraday_collecting:
@@ -100,8 +102,7 @@ def _start_intraday_collect(ticker: str, check_alerts: bool = True) -> bool:
     def _run() -> None:
         try:
             collectors.collect_intraday(ticker)
-            if check_alerts:
-                alerts.check_price_rules_after_intraday_collect(ticker)
+            alerts.check_price_rules_after_intraday_collect(ticker)
         except Exception as exc:  # noqa: BLE001 - 로깅 후 상태만 해제
             logger.warning("분봉 백그라운드 수집 실패(%s): %s", ticker, exc)
         finally:
@@ -295,15 +296,22 @@ async def batch_intraday(req: BatchIntradayRequest):
 
     이미 스케줄러가 추적 종목 전체의 분봉을 주기 수집하므로(intraday_collect 잡),
     데이터가 없는 종목(신규 등록 등)만 골라 백그라운드 수집을 트리거한다.
-    오늘 NXT 개장 전 분봉은 캐시에 있는 것만 붙이고(premarket.peek), 응답 뒤 나머지를 백그라운드로 받아
-    다음 갱신부터 보이게 한다. 장 마감 후에는 오래된 종목의 애프터 분봉을 조용히 보충한다.
+    NXT 개장 전 분봉(오늘 또는 지난 표시 날짜)은 메모리·DB에 있는 것만 붙이고(premarket.peek), 응답 뒤 나머지를
+    백그라운드로 받아 다음 갱신부터 보이게 한다. 장 마감 후에는 오래된 종목의 애프터 분봉을 조용히 보충한다.
     """
     result = await asyncio.to_thread(repository.get_intraday_dated_batch, req.tickers)
     now = _now_kst()
+    today = now.date().isoformat()
+    # 지난 날짜(주말에 보는 금요일 등) 분봉을 보여 주는 종목은 그 날짜의 저장된 개장 전 분봉을 붙인다.
+    shown_days = {t: result.get(t, (None, []))[0] for t in req.tickers}
+    await premarket.load_stored([(t, d) for t, d in shown_days.items() if d and d < today])
     out: dict[str, dict] = {}
     for ticker in req.tickers:
         day, rows = result.get(ticker, (None, []))
-        day, rows, _ = _merge_premarket(day, rows, premarket.peek_premarket_bars(ticker))
+        pre = premarket.peek_premarket_bars(ticker)   # 오늘(개장 전이면 직전 거래일 대신 오늘이 보인다)
+        if not pre and day and day < today:
+            pre = premarket.peek_premarket_bars(ticker, day)
+        day, rows, _ = _merge_premarket(day, rows, pre)
         bg_started = _start_intraday_collect(ticker) if (req.auto_collect and not rows) else False
         if req.auto_collect and rows:
             _maybe_after_hours_collect(ticker, rows, now)
@@ -313,7 +321,7 @@ async def batch_intraday(req: BatchIntradayRequest):
             "count": len(rows),
             "background_collect_started": bg_started,
         }
-    premarket.warm_premarket(req.tickers)
+    premarket.warm_premarket(req.tickers, shown_days)
     return {"data": out}
 
 
@@ -456,8 +464,14 @@ async def get_etf_intraday(
     # 개장 전 분봉은 토스 클라이언트(메인 이벤트 루프의 asyncio 락·스로틀)를 쓰므로 여기서 await하되,
     # 잠깐만 기다린다(토스 지연·장애가 차트 로딩을 붙잡지 않게). DB를 읽는 나머지 응답 구성은 스레드에서 돌린다.
     premarket_rows: list[dict] = []
-    if target_date is None or target_date == premarket.today_kst():
+    today = premarket.today_kst()
+    if target_date is None or target_date == today:
         premarket_rows = await premarket.get_premarket_bars_within(ticker)
+    if not premarket_rows:
+        # 오늘 개장 전 분봉이 없으면 화면에 보일 날짜(직전 거래일 폴백 포함)의 개장 전 분봉을 붙인다.
+        shown_day = await asyncio.to_thread(repository.intraday_date, ticker, target_date)
+        if shown_day and shown_day < today:
+            premarket_rows = await premarket.get_premarket_bars_within(ticker, shown_day)
     return await asyncio.to_thread(
         _intraday_response, ticker, target_date, auto_collect, force_refresh, premarket_rows
     )

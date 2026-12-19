@@ -25,8 +25,8 @@ def _setup(monkeypatch):
     state = {"now": _at("17:00"), "calls": []}
     monkeypatch.setattr(etfs, "_now_kst", lambda: state["now"])
 
-    def fake_start(ticker, check_alerts=True):
-        state["calls"].append((ticker, check_alerts))
+    def fake_start(ticker):
+        state["calls"].append(ticker)
         return True
 
     monkeypatch.setattr(etfs, "_start_intraday_collect", fake_start)
@@ -45,9 +45,9 @@ def _get(**params):
     return client.get("/api/etfs/005930/intraday", params=params).json()
 
 
-def test_after_hours_stale_bars_trigger_quiet_collect_without_alerts(_setup):
+def test_after_hours_stale_bars_trigger_quiet_collect(_setup):
     body = _get()
-    assert _setup["calls"] == [("005930", False)]          # 알림 검사 없이 수집
+    assert _setup["calls"] == ["005930"]                   # 보충 수집(목표가 알림 검사 포함)
     assert "background_collect_started" not in body        # 화면 폴링·'수집 중' 표시 없음
     assert body["last_time"] == "16:00"
 
@@ -86,7 +86,7 @@ def test_batch_after_hours_collect_quietly(_setup):
         "/api/etfs/batch-intraday", json={"tickers": ["005930"]},
         headers={"X-Requested-With": "XMLHttpRequest"},
     ).json()["data"]["005930"]
-    assert _setup["calls"] == [("005930", False)]
+    assert _setup["calls"] == ["005930"]
     assert body["background_collect_started"] is False
 
 

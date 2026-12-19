@@ -1,4 +1,4 @@
-import { useMemo, memo } from 'react'
+import { useMemo, memo, useEffect, useRef } from 'react'
 import PropTypes from 'prop-types'
 import {
   ComposedChart,
@@ -274,6 +274,29 @@ const IntradayChart = memo(function IntradayChart({
     })
     return [...kept, ...marks].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
   }, [chartData, tickInterval, sessionMarks])
+
+  // 가로 스크롤 보기에서는 최신 구간(애프터 쪽)이 먼저 보이게 오른쪽 끝에 붙인다. 사용자가 왼쪽으로 옮겨 보고
+  // 있으면 자동 갱신 때 위치를 빼앗지 않고, 다시 끝까지 밀면 새 봉을 따라간다. 종목·날짜가 바뀌면 다시 끝으로.
+  const pinnedRef = useRef(true)
+  const hasData = chartData.length > 0
+  const sessionKey = `${ticker}|${chartData[0]?.datetime?.slice(0, 10) ?? ''}`
+  useEffect(() => {
+    pinnedRef.current = true
+  }, [sessionKey])
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return undefined
+    const onScroll = () => {
+      pinnedRef.current = el.scrollLeft + el.clientWidth >= el.scrollWidth - 30
+    }
+    el.addEventListener('scroll', onScroll, { passive: true })
+    return () => el.removeEventListener('scroll', onScroll)
+    // 데이터가 없을 때는 스크롤 컨테이너가 그려지지 않으므로, 데이터가 생기면 다시 붙인다.
+  }, [containerRef, hasData])
+  useEffect(() => {
+    const el = containerRef.current
+    if (el && pinnedRef.current && !fitToWidth) el.scrollLeft = el.scrollWidth
+  }, [containerRef, chartData.length, containerWidth, fitToWidth, sessionKey])
 
   // 데이터 없음 상태 처리
   if (!chartData || chartData.length === 0) {
@@ -557,10 +580,10 @@ const IntradayChart = memo(function IntradayChart({
           />
           <Tooltip {...tooltipProps} />
           {[sessionMarks?.pre, sessionMarks?.after].filter(Boolean).map((range) => (
-            <ReferenceArea key={range.first} x1={range.first} x2={range.last} fill={NXT_FILL} fillOpacity={0.12} />
+            <ReferenceArea key={`area-${range.first}`} x1={range.first} x2={range.last} fill={NXT_FILL} fillOpacity={0.12} />
           ))}
           {[sessionMarks?.openTime, sessionMarks?.afterStart].filter(Boolean).map((t) => (
-            <ReferenceLine key={t} x={t} stroke={SESSION_LINE} strokeWidth={1.5} strokeDasharray="4 3" />
+            <ReferenceLine key={`line-${t}`} x={t} stroke={SESSION_LINE} strokeWidth={1.5} strokeDasharray="4 3" />
           ))}
           <Bar dataKey="volume" opacity={0.7} name="거래량" barSize={fitToWidth ? undefined : BAR_WIDTH} isAnimationActive={false}>
             {chartData.map((entry, index) => (

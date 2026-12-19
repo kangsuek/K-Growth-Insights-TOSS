@@ -45,6 +45,8 @@ def _setup(monkeypatch):
     premarket._cache.clear()
     premarket._locks.clear()
     premarket._warm_task = None
+    premarket._past_cache.clear()
+    premarket._past_failed.clear()
     monkeypatch.setattr(config, "TOSS_CLIENT_ID", "id")
     monkeypatch.setattr(config, "TOSS_CLIENT_SECRET", "secret")
     state = {"now": _at("08:30"), "mono": 1000.0, "calls": [], "candles": CANDLES, "error": None}
@@ -166,15 +168,79 @@ def test_endpoint_shows_today_premarket_instead_of_previous_day_before_open(_set
     assert body["data"][-1]["change_pct"] == 5.0
 
 
-def test_endpoint_past_target_date_does_not_fetch_premarket(_setup):
+SATURDAY = "2026-12-19"
+
+
+def test_endpoint_past_target_date_fetches_that_days_premarket_once(_setup):
+    # 지난 날짜를 열면 그날 09:00 이전 봉을 토스에서 한 번 받아 저장하고, 다음부터는 DB에서 읽는다.
+    _setup["now"] = _at("10:00", SATURDAY)
     _seed_prices_and_intraday(with_today_regular=True)
-    body = client.get(
-        "/api/etfs/005930/intraday",
-        params={"target_date": "2026-12-16", "auto_collect": False},
-    ).json()
-    assert body["date"] == "2026-12-16"
-    assert body["premarket_count"] == 0
+    params = {"target_date": TODAY, "auto_collect": False}
+    body = client.get("/api/etfs/005930/intraday", params=params).json()
+    assert body["date"] == TODAY
+    assert body["premarket_count"] == 3
+    assert [r["datetime"][11:16] for r in body["data"]] == ["08:00", "08:01", "08:49", "09:00", "09:01"]
+    assert _setup["calls"][0]["before"] == _at("09:00").isoformat()
+
+    premarket._past_cache.clear()                                # 앱 재시작과 같은 상황
+    body = client.get("/api/etfs/005930/intraday", params=params).json()
+    assert body["premarket_count"] == 3
+    assert len(_setup["calls"]) == 1
+
+
+def test_endpoint_weekend_fallback_day_shows_its_premarket(_setup):
+    # 토요일에 날짜 없이 열면 직전 거래일(목) 분봉으로 폴백하고, 그날 개장 전 분봉도 붙인다.
+    _setup["now"] = _at("10:00", SATURDAY)
+    _seed_prices_and_intraday(with_today_regular=True)
+    body = client.get("/api/etfs/005930/intraday", params={"auto_collect": False}).json()
+    assert body["date"] == TODAY
+    assert body["premarket_count"] == 3
+    assert body["first_time"] == "08:00"
+
+
+async def test_past_day_without_premarket_is_finalized_empty(_setup):
+    _setup["now"] = _at("10:00", SATURDAY)
+    _setup["candles"] = [_candle("2026-12-16", "15:30", 99)]   # ETF: 그날 개장 전 봉 없음
+    assert await premarket.get_premarket_bars("069500", TODAY) == []
+    premarket._past_cache.clear()
+    assert await premarket.get_premarket_bars("069500", TODAY) == []
+    assert len(_setup["calls"]) == 1                           # 빈 결과도 확정 저장
+
+
+async def test_past_day_fetch_error_is_retried_later(_setup):
+    _setup["now"] = _at("10:00", SATURDAY)
+    _setup["error"] = premarket.TossAuthError("키 없음")
+    assert await premarket.get_premarket_bars("005930", TODAY) == []
+    _setup["error"] = None
+    assert await premarket.get_premarket_bars("005930", TODAY) == []   # 잠시는 다시 부르지 않음
+    assert len(_setup["calls"]) == 1
+    _setup["mono"] += premarket.PAST_RETRY_SECONDS
+    assert len(await premarket.get_premarket_bars("005930", TODAY)) == 3
+
+
+async def test_past_weekend_day_is_not_fetched(_setup):
+    _setup["now"] = _at("10:00", "2026-12-21")
+    assert await premarket.get_premarket_bars("005930", SATURDAY) == []
     assert _setup["calls"] == []
+
+
+async def test_today_final_bars_are_stored_and_reused_after_restart(_setup):
+    _setup["now"] = _at("10:00")
+    assert len(await premarket.get_premarket_bars("005930")) == 3
+    premarket._cache.clear()                                    # 앱 재시작
+    assert len(await premarket.get_premarket_bars("005930")) == 3
+    assert len(_setup["calls"]) == 1
+    # 다음 날에는 지난 날짜로 저장분을 읽는다.
+    _setup["now"] = _at("10:00", "2026-12-18")
+    assert len(await premarket.get_premarket_bars("005930", TODAY)) == 3
+    assert len(_setup["calls"]) == 1
+
+
+async def test_today_before_open_is_not_stored(_setup):
+    _setup["now"] = _at("08:30")
+    await premarket.get_premarket_bars("005930")
+    from app.services import repository
+    assert repository.get_premarket_days([("005930", TODAY)]) == {}
 
 
 async def test_non_nxt_symbol_is_finalized_empty_before_open(_setup):
@@ -266,3 +332,37 @@ async def test_is_known_non_nxt(_setup):
     _setup["candles"] = CANDLES
     await premarket.get_premarket_bars("005930")
     assert premarket.is_known_non_nxt("005930") is False
+
+
+def test_batch_attaches_stored_premarket_for_past_shown_day(_setup):
+    _setup["now"] = _at("10:00", SATURDAY)
+    _seed_prices_and_intraday(with_today_regular=True)
+    from app.services import repository
+    repository.save_premarket_day("005930", TODAY, [premarket._to_row(c) for c in reversed(CANDLES[2:5])])
+    body = client.post(
+        "/api/etfs/batch-intraday", json={"tickers": ["005930"], "auto_collect": False},
+        headers={"X-Requested-With": "XMLHttpRequest"},
+    ).json()["data"]["005930"]
+    assert body["date"] == TODAY
+    assert [r["datetime"][11:16] for r in body["data"]] == ["08:00", "08:01", "08:49", "09:00", "09:01"]
+    assert _setup["calls"] == []
+
+
+async def test_warm_fills_past_shown_day(_setup):
+    _setup["now"] = _at("10:00", SATURDAY)
+    premarket.warm_premarket(["005930"], {"005930": TODAY})
+    await premarket._warm_task
+    assert _setup["calls"][0]["before"] == _at("09:00").isoformat()
+    assert len(premarket.peek_premarket_bars("005930", TODAY)) == 3
+    premarket.warm_premarket(["005930"], {"005930": TODAY})     # 확정분은 다시 받지 않는다
+    assert premarket._warm_task.done()
+    assert len(_setup["calls"]) == 1
+
+
+def test_delete_stock_removes_premarket(_setup):
+    _seed_prices_and_intraday(with_today_regular=True)
+    from app.services import repository
+    repository.save_premarket_day("005930", TODAY, [premarket._to_row(CANDLES[2])])
+    deleted = repository.delete_stock("005930")
+    assert deleted["premarket_prices"] == 1
+    assert deleted["premarket_days"] == 1
